@@ -18,6 +18,7 @@ Kontrak API mengikuti tipe dan pemanggilan pada repo frontend PINTARA (`wali`, `
 | Auth | JWT Bearer + bcrypt |
 | Storage | Disk lokal (`uploads/`) atau S3-compatible (MinIO/R2/AWS S3) |
 | Keamanan | Helmet, CORS, throttler global |
+| Job terjadwal | `@nestjs/schedule` (pengingat jadwal & presensi) |
 
 ## Fitur per Peran
 
@@ -37,6 +38,11 @@ Kontrak API mengikuti tipe dan pemanggilan pada repo frontend PINTARA (`wali`, `
 - Riwayat mengajar per bulan/siswa
 - Jadwal mingguan (4 minggu), detail sesi, pengajuan perubahan jadwal
 - Notifikasi (baca satu / baca semua)
+
+**Pengingat otomatis**
+- Job tiap 10 menit: pengingat jadwal ke tutor, pengingat presensi yang belum
+  diisi, rekap sesi menunggu validasi ke wali, dan rekap notifikasi gagal ke
+  pengelola. Semua mengikuti menu Pengaturan Notifikasi.
 
 **Pengelola (`pengelola`)**
 - Dashboard operasional & menu "Lainnya"
@@ -191,6 +197,10 @@ THROTTLE_TTL=900          # detik
 THROTTLE_LIMIT=300        # request per TTL per IP
 AUTH_THROTTLE_LIMIT=20    # request login per TTL per IP
 CACHE_TTL_SECONDS=60
+
+# Job pengingat otomatis (temuan #37b)
+REMINDERS_ENABLED=true    # false = matikan seluruh job
+REMINDERS_ON_START=true   # jalankan sekali saat server start
 
 # Storage: local | s3
 STORAGE_DRIVER=local

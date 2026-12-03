@@ -1,0 +1,394 @@
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import { Cron } from '@nestjs/schedule';
+import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { NotificationsService } from './notifications.service';
+import { addDays, dayName, startOfDay } from '../../common/utils';
+import { env } from '../../config/env';
+
+/**
+ * Job pengingat otomatis (temuan #37b).
+ *
+ * Sebelumnya tiga pengingat hanya dihitung frontend / ditulis manual di seed:
+ *   - pengingat jadwal ke tutor sebelum sesi dimulai
+ *   - pengingat presensi ke tutor untuk sesi yang belum diisi
+ *   - rekap "N sesi perlu divalidasi" ke wali dan "N notifikasi gagal" ke
+ *     pengelola
+ *
+ * Semua dijalankan dari satu tempat, mengikuti `NotificationSetting`
+ * (`pengingat-jadwal`, `pengingat-presensi`) sehingga perubahan `enabled`,
+ * `channel`, `timing`, dan `template` di layar Pengaturan Notifikasi langsung
+ * berlaku. Setiap pengingat punya kunci dedupe sederhana supaya job yang
+ * berjalan tiap 10 menit tidak menumpuk notifikasi yang sama.
+ */
+export interface ReminderResult {
+  /** Job aktif secara global (`REMINDERS_ENABLED`). */
+  enabled: boolean;
+  schedule: number;
+  attendance: number;
+  validation: number;
+  failing: number;
+  /** Pengaturan yang dimatikan pengelola sehingga job-nya dilewati. */
+  disabled: string[];
+}
+
+@Injectable()
+export class RemindersService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(RemindersService.name);
+  private current: Promise<ReminderResult> | null = null;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  async onApplicationBootstrap() {
+    if (!env.remindersOnStart) return;
+    // Dijalankan sekali saat start agar pengingat tidak menunggu 10 menit
+    // pertama; kegagalan job tidak boleh menggagalkan bootstrap API.
+    await this.run().catch((error) => {
+      this.logger.warn(`Pengingat awal gagal: ${error?.message ?? error}`);
+    });
+  }
+
+  @Cron('*/10 * * * *')
+  async handleCron() {
+    await this.run().catch((error) => {
+      this.logger.warn(`Pengingat berkala gagal: ${error?.message ?? error}`);
+    });
+  }
+
+  /** Dijalankan juga lewat `POST /pengelola/pengingat/jalankan`. */
+  async run(): Promise<ReminderResult> {
+    if (!env.remindersEnabled) {
+      return {
+        enabled: false,
+        schedule: 0,
+        attendance: 0,
+        validation: 0,
+        failing: 0,
+        disabled: [],
+      };
+    }
+    // Cron dan permintaan manual bisa bertabrakan. Tunggu job yang sedang
+    // berjalan lalu jalankan sekali lagi agar pemanggil selalu mendapat hasil
+    // dari eksekusi yang benar-benar baru (dedupe menjaga tidak ada duplikat).
+    if (this.current) {
+      await this.current.catch(() => undefined);
+    }
+    const task = this.execute();
+    this.current = task;
+    try {
+      return await task;
+    } finally {
+      if (this.current === task) this.current = null;
+    }
+  }
+
+  private async execute(): Promise<ReminderResult> {
+    const settings = await this.prisma.notificationSetting.findMany({
+      where: { id: { in: ['pengingat-jadwal', 'pengingat-presensi'] } },
+      select: { id: true, enabled: true },
+    });
+    const off = settings.filter((row) => !row.enabled).map((row) => row.id);
+    const schedule = await this.remindUpcomingSessions();
+    const attendance = await this.remindMissingAttendance();
+    const validation = await this.remindValidation();
+    const failing = await this.remindFailedNotifications();
+    return {
+      enabled: true,
+      schedule,
+      attendance,
+      validation,
+      failing,
+      disabled: off,
+    };
+  }
+
+  // ---------- Pengingat jadwal (sebelum sesi) ----------
+
+  private async remindUpcomingSessions() {
+    const setting = await this.setting('pengingat-jadwal');
+    if (!setting) return 0;
+    const timing = (setting.timing ?? {}) as Record<string, unknown>;
+    const hoursBefore = Number(timing.hoursBefore ?? 2);
+    if (!Number.isFinite(hoursBefore) || hoursBefore <= 0) return 0;
+
+    const now = new Date();
+    const horizon = new Date(now.getTime() + hoursBefore * 3_600_000);
+    const sessions = await this.prisma.lessonSession.findMany({
+      where: {
+        start: { gt: now, lte: horizon },
+        pair: { status: 'aktif' },
+      },
+      include: {
+        pair: {
+          include: {
+            student: true,
+            tutor: { include: { user: true } },
+          },
+        },
+      },
+      orderBy: { start: 'asc' },
+      take: 200,
+    });
+    if (!sessions.length) return 0;
+
+    const paths = sessions.map((session) => `/tutor/jadwal/${session.id}`);
+    const existing = await this.prisma.notification.findMany({
+      where: {
+        kind: 'pengingat',
+        to: { in: paths },
+        createdAt: { gte: addDays(now, -2) },
+      },
+      select: { to: true, createdAt: true },
+    });
+
+    let created = 0;
+    for (const session of sessions) {
+      const tutor = session.pair?.tutor;
+      const user = tutor?.user;
+      if (!user?.isActive) continue;
+      // Sekali per sesi: kiriman lama dianggap sudah mewakili pengingat ini.
+      if (existing.some((item) => item.to === `/tutor/jadwal/${session.id}`)) {
+        continue;
+      }
+      const start = new Date(session.start);
+      const variables = {
+        nama_tutor: user.name,
+        nama_siswa: session.pair.student.name,
+        mapel: session.subject,
+        jam: this.timeLabel(start),
+        tanggal: `${dayName(start.getDay())}, ${this.dateLabel(start)}`,
+        alamat: session.pair.student.address ?? '-',
+      };
+      const body = this.render(setting.template, variables);
+      await this.notifications.create(user.id, {
+        kind: 'pengingat',
+        title: 'Pengingat jadwal les',
+        body,
+        to: `/tutor/jadwal/${session.id}`,
+      });
+      await this.notifications.logEvent({
+        kind: 'pengingat-jadwal',
+        channel: setting.channel as any,
+        recipients: [
+          {
+            name: user.name,
+            role: 'tutor',
+            contact: user.whatsapp ?? user.email ?? '',
+            accountId: user.id,
+          },
+        ],
+        message: body,
+      });
+      created += 1;
+    }
+    return created;
+  }
+
+  // ---------- Pengingat presensi belum diisi ----------
+
+  private async remindMissingAttendance() {
+    const setting = await this.setting('pengingat-presensi');
+    if (!setting) return 0;
+    const timing = (setting.timing ?? {}) as Record<string, unknown>;
+    const daysAfter = Number(timing.daysAfter ?? 1);
+    const maxRepeat = Number(timing.maxRepeat ?? 3);
+    const now = new Date();
+    const earliest = addDays(now, -(Math.max(maxRepeat, 0) + 1));
+
+    const sessions = await this.prisma.lessonSession.findMany({
+      where: {
+        end: { lt: now, gte: earliest },
+        attendance: null,
+        pair: { status: 'aktif' },
+      },
+      include: {
+        pair: {
+          include: {
+            student: true,
+            tutor: { include: { user: true } },
+          },
+        },
+      },
+      orderBy: { start: 'asc' },
+      take: 200,
+    });
+    if (!sessions.length) return 0;
+
+    const paths = sessions.map((session) => `/tutor/presensi/${session.id}`);
+    const existing = await this.prisma.notification.findMany({
+      where: {
+        kind: 'presensi',
+        to: { in: paths },
+        createdAt: { gte: startOfDay(now) },
+      },
+      select: { to: true },
+    });
+    const seen = new Set(existing.map((item) => item.to));
+
+    let created = 0;
+    for (const session of sessions) {
+      const tutor = session.pair?.tutor;
+      const user = tutor?.user;
+      if (!user?.isActive) continue;
+      const end = new Date(session.end);
+      const daysLate = Math.floor((now.getTime() - end.getTime()) / 86_400_000);
+      // `daysAfter` = jeda sebelum pengingat pertama, `maxRepeat` = berapa hari
+      // pengingat boleh diulang.
+      if (daysLate < daysAfter - 1) continue;
+      const to = `/tutor/presensi/${session.id}`;
+      if (seen.has(to)) continue;
+      const variables = {
+        nama_tutor: user.name,
+        nama_siswa: session.pair.student.name,
+        mapel: session.subject,
+        tanggal: `${dayName(end.getDay())}, ${this.dateLabel(end)}`,
+        jam: this.timeLabel(new Date(session.start)),
+      };
+      const body = this.render(setting.template, variables);
+      await this.notifications.create(user.id, {
+        kind: 'presensi',
+        title: 'Isi presensi yang terlewat',
+        body,
+        to,
+      });
+      seen.add(to);
+      created += 1;
+    }
+    return created;
+  }
+
+  // ---------- Rekap sesi menunggu validasi (wali) ----------
+
+  private async remindValidation() {
+    const now = new Date();
+    const lessons = await this.prisma.lessonSession.findMany({
+      where: {
+        start: { lte: now },
+        attendance: { validation: 'belum_divalidasi' },
+        pair: { status: 'aktif' },
+      },
+      include: {
+        pair: {
+          include: {
+            student: { include: { parent: true } },
+          },
+        },
+      },
+      orderBy: { start: 'desc' },
+    });
+    if (!lessons.length) return 0;
+
+    const byParent = new Map<string, typeof lessons>();
+    for (const lesson of lessons) {
+      const parentId = lesson.pair?.student?.parentId;
+      if (!parentId) continue;
+      const list = byParent.get(parentId) ?? [];
+      list.push(lesson);
+      byParent.set(parentId, list);
+    }
+
+    const parentIds = [...byParent.keys()];
+    const existing = await this.prisma.notification.findMany({
+      where: {
+        userId: { in: parentIds },
+        kind: 'validasi',
+        createdAt: { gte: startOfDay(now) },
+      },
+      select: { userId: true, title: true },
+    });
+
+    let created = 0;
+    for (const [parentId, list] of byParent) {
+      const title = `${list.length} sesi perlu divalidasi`;
+      // Dedupe harian: jangan ulangi judul yang sama pada hari yang sama.
+      if (existing.some((item) => item.userId === parentId && item.title === title)) {
+        continue;
+      }
+      const body = [
+        ...new Set(
+          list.map(
+            (lesson) => `${lesson.subject} · ${lesson.pair.student.name}`,
+          ),
+        ),
+      ]
+        .slice(0, 3)
+        .join(', ');
+      await this.notifications.create(parentId, {
+        kind: 'validasi',
+        title,
+        body,
+        to: '/wali/absensi',
+      });
+      created += 1;
+    }
+    return created;
+  }
+
+  // ---------- Rekap notifikasi gagal (pengelola) ----------
+
+  private async remindFailedNotifications() {
+    const failing = await this.notifications.failedCount();
+    if (!failing) return 0;
+    const now = new Date();
+    const existing = await this.prisma.notification.findFirst({
+      where: {
+        kind: 'notifikasi-gagal',
+        createdAt: { gte: startOfDay(now) },
+      },
+      select: { id: true },
+    });
+    if (existing) return 0;
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'notifikasi-gagal',
+      title: `${failing} notifikasi gagal terkirim`,
+      body: 'Periksa Riwayat Notifikasi untuk mengirim ulang.',
+      to: '/pengelola/riwayat-notifikasi',
+    });
+    return 1;
+  }
+
+  // ---------- Util ----------
+
+  private setting(id: string) {
+    return this.prisma.notificationSetting
+      .findUnique({ where: { id } })
+      .then((row) => (row?.enabled ? row : null));
+  }
+
+  private render(template: string, variables: Record<string, string>) {
+    return template.replace(/\{([a-z_]+)\}/gi, (match, key: string) =>
+      variables[key] !== undefined ? variables[key] : match,
+    );
+  }
+
+  private timeLabel(date: Date) {
+    return `${String(date.getHours()).padStart(2, '0')}.${String(
+      date.getMinutes(),
+    ).padStart(2, '0')}`;
+  }
+
+  private dateLabel(date: Date) {
+    return `${date.getDate()} ${monthLabel(date)}`;
+  }
+}
+
+const MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'Mei',
+  'Jun',
+  'Jul',
+  'Agu',
+  'Sep',
+  'Okt',
+  'Nov',
+  'Des',
+];
+
+function monthLabel(date: Date) {
+  return MONTHS[date.getMonth()] ?? '';
+}

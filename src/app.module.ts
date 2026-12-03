@@ -1,5 +1,6 @@
 import { ExecutionContext, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
+import { ScheduleModule } from '@nestjs/schedule';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { env } from './config/env';
 import { JwtAuthGuard, RolesGuard } from './common/guards';
@@ -38,6 +39,7 @@ import { PengelolaModule } from './modules/pengelola/pengelola.module';
         storage,
       }),
     }),
+    ScheduleModule.forRoot(),
     PrismaModule,
     RedisModule,
     StorageModule,

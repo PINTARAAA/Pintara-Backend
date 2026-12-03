@@ -16,6 +16,10 @@ export const env = {
   throttleLimit: Number(process.env.THROTTLE_LIMIT ?? 300),
   authThrottleLimit: Number(process.env.AUTH_THROTTLE_LIMIT ?? 20),
   cacheTtlSeconds: Number(process.env.CACHE_TTL_SECONDS ?? 60),
+  // Temuan #37b: job pengingat otomatis. Bisa dimatikan untuk lingkungan uji
+  // yang butuh data notifikasi deterministik.
+  remindersEnabled: (process.env.REMINDERS_ENABLED ?? 'true') === 'true',
+  remindersOnStart: (process.env.REMINDERS_ON_START ?? 'true') === 'true',
   storageDriver: (process.env.STORAGE_DRIVER ?? 'local') as 'local' | 's3',
   storageLocalDir: process.env.STORAGE_LOCAL_DIR ?? 'uploads',
   s3: {

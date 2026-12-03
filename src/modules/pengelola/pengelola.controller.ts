@@ -386,6 +386,13 @@ export class PengelolaController {
     return this.pengelola.recordManualPayment(user.id, id, dto, file);
   }
 
+  /** Temuan #37b: jalankan job pengingat tanpa menunggu jadwal cron. */
+  @Post('pengingat/jalankan')
+  @HttpCode(200)
+  runReminders() {
+    return this.pengelola.runReminders();
+  }
+
   // ---------- Pengaturan Notifikasi ----------
 
   @Get('pengaturan-notifikasi')

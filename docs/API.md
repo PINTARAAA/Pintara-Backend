@@ -2127,6 +2127,44 @@ Template memakai `{variabel}`. Variabel yang tidak ada di `variables` ditolak
 - `{ "kind": "setelah_sesi", "daysAfter": 1–30, "time": "HH.mm", "maxRepeat": 1–10 }` — ketiganya wajib, `time` berformat `HH.mm` 24 jam.
 - `{ "kind": "kejadian" }` — tanpa field tambahan.
 
+### 5.14b Pengingat Otomatis
+
+| Method | Path | Catatan |
+| --- | --- | --- |
+| POST | `/pengelola/pengingat/jalankan` | jalankan job pengingat sekarang |
+
+Backend menjalankan job pengingat setiap 10 menit (dan sekali saat start)
+mengikuti `NotificationSetting` (temuan #37b):
+
+| Pengaturan | Penerima | Yang dibuat |
+| --- | --- | --- |
+| `pengingat-jadwal` | tutor | `kind: pengingat` untuk sesi yang dimulai dalam `hoursBefore` jam, `to` = `/tutor/jadwal/:id` |
+| `pengingat-presensi` | tutor | `kind: presensi` untuk sesi yang sudah lewat `daysAfter` hari dan belum diisi, `to` = `/tutor/presensi/:id` |
+| (otomatis) | wali | `kind: validasi` berisi jumlah sesi berstatus `belum_divalidasi`, sekali per hari |
+| (otomatis) | pengelola | `kind: notifikasi-gagal` bila ada log `gagal`, sekali per hari |
+
+Pengingat memakai `template` dari pengaturan (variabel diisi data sesi), dan
+ditulis ke Riwayat Notifikasi sebagai `pengingat-jadwal`/`pengingat-presensi`.
+Notifikasi yang sama tidak dibuat berulang untuk sesi yang sama. Mengubah
+`enabled`/`hoursBefore`/`daysAfter` langsung berlaku pada job berikutnya.
+
+`POST /pengelola/pengingat/jalankan` menjalankan seluruh job tanpa menunggu
+cron (untuk uji/operasional):
+
+```json
+{
+  "enabled": true,
+  "schedule": 3,
+  "attendance": 0,
+  "validation": 1,
+  "failing": 1,
+  "disabled": []
+}
+```
+
+`disabled` berisi id pengaturan yang dimatikan sehingga job-nya dilewati.
+Job dapat dimatikan menyeluruh lewat `REMINDERS_ENABLED=false`.
+
 ### 5.15 Riwayat Notifikasi
 
 | Method | Path | Catatan |

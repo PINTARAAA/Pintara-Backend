@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { NotificationsService } from '../shared/notifications.service';
 import { SettingsService } from '../shared/settings.service';
+import { RemindersService } from '../shared/reminders.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { ReportsService } from './reports.service';
 import { ApiException } from '../../common/errors';
@@ -84,6 +85,7 @@ export class PengelolaService {
     private readonly settings: SettingsService,
     private readonly storage: StorageService,
     private readonly reports: ReportsService,
+    private readonly reminders: RemindersService,
   ) {}
 
   private registrationInclude = {
@@ -2555,6 +2557,11 @@ export class PengelolaService {
 
   listNotifications(userId: string) {
     return this.notifications.list(userId);
+  }
+
+  /** Temuan #37b: jalankan job pengingat sekarang (dipakai uji/operasional). */
+  runReminders() {
+    return this.reminders.run();
   }
 
   markRead(userId: string, id: string) {

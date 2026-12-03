@@ -1783,3 +1783,161 @@ describe('Temuan Fase 4', () => {
     }
   });
 });
+
+describe('Temuan Fase 5 · pengingat otomatis (#37b)', () => {
+  const TUTOR_KINDS = ['presensi', 'keberatan', 'pengingat', 'rekap', 'honor'];
+  const WALI_KINDS = ['validasi', 'tagihan', 'jadwal', 'pembayaran', 'les'];
+  const PENGELOLA_KINDS = [
+    'pendaftaran',
+    'perubahan-jadwal',
+    'notifikasi-gagal',
+    'keberatan',
+    'penawaran',
+    'pembayaran',
+  ];
+
+  it('POST /pengelola/pengingat/jalankan idempoten dan mengikuti setting', async () => {
+    const setting = await api(
+      '/pengelola/pengaturan-notifikasi/pengingat-jadwal',
+      { token: state.pengelola.token },
+    );
+    assert.equal(setting.status, 200);
+    const original = setting.json.timing;
+
+    // Jendela 3 hari agar selalu ada sesi aktif berikutnya di data seed.
+    const widened = await api(
+      '/pengelola/pengaturan-notifikasi/pengingat-jadwal',
+      {
+        method: 'PUT',
+        token: state.pengelola.token,
+        body: { timing: { kind: 'sebelum_sesi', hoursBefore: 72 } },
+      },
+    );
+    assert.equal(widened.status, 200, JSON.stringify(widened.json));
+
+    const first = await api('/pengelola/pengingat/jalankan', {
+      method: 'POST',
+      token: state.pengelola.token,
+    });
+    assert.equal(first.status, 200, JSON.stringify(first.json));
+    assert.equal(first.json.enabled, true);
+    for (const key of ['schedule', 'attendance', 'validation', 'failing']) {
+      assert.equal(typeof first.json[key], 'number');
+    }
+    assert.ok(first.json.schedule >= 1, 'pengingat jadwal tidak dibuat');
+
+    // Job kedua tidak boleh menumpuk pengingat yang sama.
+    const second = await api('/pengelola/pengingat/jalankan', {
+      method: 'POST',
+      token: state.pengelola.token,
+    });
+    assert.equal(second.status, 200);
+    assert.equal(second.json.schedule, 0, 'pengingat jadwal dibuat berulang');
+
+    // Setting yang dimatikan membuat seluruh job berhenti.
+    const disabled = await api(
+      '/pengelola/pengaturan-notifikasi/pengingat-jadwal',
+      {
+        method: 'PUT',
+        token: state.pengelola.token,
+        body: { enabled: false },
+      },
+    );
+    assert.equal(disabled.status, 200, JSON.stringify(disabled.json));
+    try {
+      const off = await api('/pengelola/pengingat/jalankan', {
+        method: 'POST',
+        token: state.pengelola.token,
+      });
+      assert.equal(off.status, 200);
+      assert.ok(
+        off.json.disabled.includes('pengingat-jadwal'),
+        'pengaturan yang dimatikan tidak dilaporkan',
+      );
+      assert.equal(off.json.schedule, 0);
+    } finally {
+      await api('/pengelola/pengaturan-notifikasi/pengingat-jadwal', {
+        method: 'PUT',
+        token: state.pengelola.token,
+        body: { enabled: true, timing: original },
+      });
+    }
+  });
+
+  it('pengingat jadwal menautkan ke sesi tutor yang benar', async () => {
+    const list = await api('/tutor/notifikasi', { token: state.tutor.token });
+    assert.equal(list.status, 200);
+    const items = [...list.json.unread, ...list.json.read];
+    const reminders = items.filter(
+      (item) => item.kind === 'pengingat' && /^\/tutor\/jadwal\//.test(item.to),
+    );
+    assert.ok(reminders.length > 0, 'tidak ada pengingat dengan tautan sesi');
+
+    const sessionId = reminders[0].to.split('/').pop();
+    const detail = await api(`/tutor/jadwal/${sessionId}`, {
+      token: state.tutor.token,
+    });
+    assert.equal(detail.status, 200, JSON.stringify(detail.json));
+  });
+
+  it('pengingat presensi menautkan ke sesi yang belum diisi', async () => {
+    const overview = await api('/tutor/presensi', { token: state.tutor.token });
+    assert.equal(overview.status, 200);
+    const pending = new Set((overview.json.toFill ?? []).map((item) => item.id));
+    if (!pending.size) return;
+
+    const list = await api('/tutor/notifikasi', { token: state.tutor.token });
+    const items = [...list.json.unread, ...list.json.read];
+    const links = items
+      .filter((item) => /^\/tutor\/presensi\//.test(item.to))
+      .map((item) => item.to.split('/').pop());
+    assert.ok(links.length > 0, 'tidak ada pengingat presensi');
+    assert.ok(
+      links.some((id) => pending.has(id)),
+      'pengingat presensi tidak menunjuk sesi yang perlu diisi',
+    );
+  });
+
+  it('kind notifikasi tiap peran sesuai daftar ikon frontend (#37a)', async () => {
+    const checks = [
+      ['/wali/notifikasi', state.wali.token, WALI_KINDS],
+      ['/tutor/notifikasi', state.tutor.token, TUTOR_KINDS],
+      ['/pengelola/notifikasi', state.pengelola.token, PENGELOLA_KINDS],
+    ];
+    for (const [path, token, allowed] of checks) {
+      const { status, json } = await api(path, { token });
+      assert.equal(status, 200);
+      for (const item of [...json.unread, ...json.read]) {
+        assert.ok(
+          allowed.includes(item.kind),
+          `${path} mengirim kind tidak dikenal: ${item.kind}`,
+        );
+      }
+    }
+  });
+
+  it('rekap menunggu validasi dan notifikasi gagal dibuat untuk penerima tepat', async () => {
+    const waliNotifs = await api('/wali/notifikasi', { token: state.wali.token });
+    assert.equal(waliNotifs.status, 200);
+    const validation = [...waliNotifs.json.unread, ...waliNotifs.json.read].filter(
+      (item) => item.kind === 'validasi',
+    );
+    assert.ok(validation.length > 0, 'wali tidak menerima rekap validasi');
+    assert.ok(
+      validation.some((item) => /sesi perlu divalidasi/i.test(item.title)),
+      'judul rekap validasi tidak sesuai',
+    );
+
+    const pengelolaNotifs = await api('/pengelola/notifikasi', {
+      token: state.pengelola.token,
+    });
+    assert.equal(pengelolaNotifs.status, 200);
+    const failing = [...pengelolaNotifs.json.unread, ...pengelolaNotifs.json.read]
+      .filter((item) => item.kind === 'notifikasi-gagal');
+    assert.ok(failing.length > 0, 'pengelola tidak menerima rekap notifikasi gagal');
+    assert.ok(
+      failing.some((item) => /notifikasi gagal terkirim/i.test(item.title)),
+      'judul rekap notifikasi gagal tidak sesuai',
+    );
+  });
+});

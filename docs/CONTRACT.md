@@ -141,6 +141,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | pengelola | `GET /pengelola/riwayat-notifikasi/:id` | ✅ | |
 | pengelola | `POST /pengelola/riwayat-notifikasi/:id/kirim-ulang` | ✅ | |
 | pengelola | `POST /pengelola/riwayat-notifikasi/kirim-ulang` | ✅ | kirim ulang semua gagal |
+| pengelola | `POST /pengelola/pengingat/jalankan` | ✅ | jalankan job pengingat (#37b) |
 
 Alias notifikasi: `POST .../notifikasi/:id/read` dan
 `POST .../notifikasi/read-all` juga tersedia untuk ketiga peran, tetapi
@@ -415,6 +416,15 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
     `lessons` dari pasangan `aktif` dan menambahkan `activeSchedules`.
 42. **Tandai dibaca (#38).** ID notifikasi yang tidak ada / bukan milik pengguna
     → `404 NOT_FOUND` (dulu `200 { ok: true }`).
+43. **Pengingat otomatis (#37b).** `RemindersService` berjalan tiap 10 menit
+    (dan sekali saat start) memakai `@nestjs/schedule`. Job membuat
+    `pengingat` (jadwal H-`hoursBefore`), `presensi` (belum diisi setelah
+    `daysAfter` hari), rekap `validasi` harian untuk wali, dan
+    `notifikasi-gagal` harian untuk pengelola. Semua mengikuti
+    `NotificationSetting`; notifikasi yang sama tidak dibuat berulang untuk
+    sesi yang sama. `REMINDERS_ENABLED=false` mematikan seluruh job.
+    `POST /pengelola/pengingat/jalankan` memicu job secara manual dan
+    mengembalikan jumlah notifikasi yang dibuat plus `disabled[]`.
 
 ## Ringkasan Parity
 
