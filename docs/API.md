@@ -6,8 +6,9 @@ bentuk request, dan bentuk respons.
 
 - **Base URL:** `http://localhost:4000` — **tanpa prefix** `/api/v1`.
 - **Format:** JSON (kecuali unggah berkas yang memakai `multipart/form-data`).
-- **Autentikasi:** JWT Bearer. Semua endpoint selain `POST /auth/login` dan
-  `GET /health` memerlukan header:
+- **Autentikasi:** JWT Bearer. Semua endpoint selain `POST /auth/login`,
+  `POST /auth/lupa-password`, `POST /publik/konsultasi`, dan `GET /health`
+  memerlukan header:
 
   ```
   Authorization: Bearer <token>
@@ -63,7 +64,8 @@ bentuk request, dan bentuk respons.
 
 Kode domain yang sering muncul: `invalid_credentials`, `account_inactive`,
 `already_registered`, `schedule_conflict`, `tutor_unavailable`, `already_sent`,
-`no_match`, `already_filled`, `not_started`, `already_processed`.
+`no_match`, `already_filled`, `not_started`, `already_processed`,
+`already_answered`, `active_schedule`, `duplicate_field`, `resend_failed`.
 
 ### Bentuk `details` per kode
 
@@ -82,8 +84,20 @@ Kode `snake_case` dipakai frontend untuk mengenali penyebab konflik; bentuk
 | `account_inactive` | kosong | Akun dinonaktifkan pengelola. |
 | `no_match` | kosong | Belum ada tutor terpilih untuk pendaftaran. |
 | `not_started` | kosong | Sesi belum dimulai sehingga belum bisa diisi/diubah. |
-| `already_filled` | kosong | Presensi sesi tersebut sudah diisi. |
+| `already_filled` | kosong | Presensi sesi tersebut sudah diisi, atau klarifikasi sudah dikirim. |
 | `invalid_credentials` | kosong | Email/username atau kata sandi salah. |
+| `invalid_password` | kosong | `currentPassword` pada ganti password salah (HTTP `400`). |
+| `already_answered` | kosong | Penawaran sudah dijawab tutor/pengelola. |
+| `proposal_pending` | kosong | Masih ada usulan jadwal #45 yang menunggu jawaban wali. |
+| `request_pending` | `{ requestId }` | Masih ada pengajuan berhenti/cuti #49 yang menunggu keputusan. |
+| `active_schedule` | `{ schedules }` (angka) saat ubah status; `{ schedules: [{ id, day, startTime, endTime, subject, studentName }] }` saat ubah ketersediaan | Masih ada jadwal les aktif yang bentrok / menghalangi penonaktifan. |
+| `not_filled` | kosong | Presensi belum diisi sehingga belum bisa dikoreksi/diubah. |
+| `correction_pending` | kosong | Masih ada pengajuan koreksi #46 yang menunggu keputusan. |
+| `already_finalized` | kosong | Presensi sudah final sehingga tidak bisa dikoreksi. |
+| `not_objected` | kosong | Sesi tidak sedang dalam keberatan wali (#47). |
+| `not_paid` | kosong | Honor bulan itu belum dibayarkan sehingga belum bisa dikonfirmasi (#50). |
+| `already_generated` | `{ month, skipped }` | Tagihan periode itu sudah pernah diterbitkan (#42). |
+| `resend_failed` | `{ reason, permanent? }` | Kirim ulang notifikasi gagal (#39). |
 | `THROTTLE` | kosong | Lebih dari 20 percobaan login per 15 menit. Hanya berlaku pada `POST /auth/login`. |
 
 **Tanggal** dikirim sebagai ISO-8601 UTC; frontend menampilkannya dalam zona
@@ -98,6 +112,10 @@ Asia/Jakarta. **Uang** berupa integer rupiah (tanpa desimal).
 | POST | `/auth/login` | Publik | Login dengan username **atau** email |
 | GET | `/auth/me` | Semua login | Profil akun yang sedang login |
 | POST | `/auth/logout` | Semua login | Logout (stateless) |
+| POST | `/auth/ganti-password` | Semua login | Ganti password sendiri (#36) |
+| POST | `/auth/lupa-password` | Publik | Kirim password sementara baru (#36) |
+| PUT | `/auth/me/foto` | Semua login | Unggah foto profil (#52) |
+| DELETE | `/auth/me/foto` | Semua login | Hapus foto profil (#52) |
 
 ### POST `/auth/login`
 
@@ -117,15 +135,22 @@ Asia/Jakarta. **Uang** berupa integer rupiah (tanpa desimal).
   "username": "sari.wulandari",
   "email": "sari.wulandari@gmail.com",
   "whatsapp": "0812-3456-7890",
+  "avatarUrl": "/uploads/avatars/u-sari.png",
+  "mustChangePassword": false,
   "token": "eyJhbGciOiJIUzI1NiIs..."
 }
 ```
+
+`mustChangePassword` (temuan #36) bernilai `true` selama akun masih memakai
+password sementara buatan sistem; frontend membuka layar Ganti Password sebelum
+masuk ke aplikasi. `avatarUrl` (temuan #52) bernilai `null` bila belum ada foto.
 
 Error: `401 invalid_credentials` (kredensial salah), `403 account_inactive`.
 
 Batas percobaan login: 20 permintaan / 15 menit untuk `POST /auth/login`
 (balas `429 rate_limited`). Batas ini **hanya** berlaku di login; route lain
-mengikuti batas umum (`THROTTLE_LIMIT`, default 300 / 15 menit).
+mengikuti batas umum (`THROTTLE_LIMIT`, default 300 / 15 menit). `POST
+/auth/lupa-password` memakai batas yang sama dengan login.
 
 ### GET `/auth/me`
 
@@ -136,9 +161,52 @@ mengikuti batas umum (`THROTTLE_LIMIT`, default 300 / 15 menit).
   "role": "tutor",
   "username": "budi.santoso",
   "email": "budi.santoso@gmail.com",
-  "whatsapp": "0812-1111-2222"
+  "whatsapp": "0812-1111-2222",
+  "avatarUrl": null,
+  "mustChangePassword": false
 }
 ```
+
+### POST `/auth/ganti-password`
+
+Body:
+
+```json
+{ "currentPassword": "pintara123", "newPassword": "RahasiaBaru123" }
+```
+
+**204** tanpa body. Setelah berhasil, `mustChangePassword` menjadi `false`.
+
+Error:
+
+- `400 invalid_password` — `currentPassword` salah.
+- `422 VALIDATION_ERROR` — `newPassword` kurang dari 8 karakter atau sama
+  dengan password lama (`details[0].field` = `newPassword`).
+
+### POST `/auth/lupa-password`
+
+Body: `{ "identifier": "sari.wulandari" }` (username **atau** email).
+
+**204** tanpa body, **selalu** — akun yang tidak ada pun dijawab `204` agar
+keberadaan akun tidak bisa ditebak. Bila akun ditemukan, password sementara
+baru dibuat (acak, `TEMPORARY_PASSWORD_LENGTH` karakter), `mustChangePassword`
+di-set `true`, dan kredensial dikirim lewat saluran notifikasi (#39).
+
+### PUT `/auth/me/foto`
+
+`multipart/form-data` dengan field `file`. Format **JPG/PNG/WEBP**, maksimal
+**2 MB**.
+
+**200** → `{ "avatarUrl": "/uploads/avatars/u-sari-ab12cd.png" }`. Foto lama
+dihapus dari storage saat diganti. Berkas disimpan apa adanya (frontend
+menampilkannya dengan `object-fit: cover`).
+
+Error: `400` bila `file` tidak dikirim, `422 VALIDATION_ERROR` bila format bukan
+JPG/PNG/WEBP atau ukuran melebihi 2 MB.
+
+### DELETE `/auth/me/foto`
+
+**204** tanpa body; `avatarUrl` kembali `null` dan berkas lama dihapus.
 
 ### POST `/auth/logout`
 
@@ -262,6 +330,7 @@ jumlah "lewat jatuh tempo" tidak lagi ditulis di `description` (temuan #40c).
 | --- | --- | --- |
 | GET | `/wali/profil` | Data singkat untuk form pendaftaran (lihat catatan di bawah) |
 | GET | `/wali/akun` | Layar Akun (W8) |
+| PUT | `/wali/akun` | Perbarui kontak sendiri (#48) |
 
 > **Status endpoint.** `GET /wali/profil` **dipertahankan sebagai alias** dari
 > `GET /wali/pendaftaran/defaults` (temuan #2) dan akan dihapus pada versi
@@ -283,6 +352,7 @@ jumlah "lewat jatuh tempo" tidak lagi ditulis di `description` (temuan #40c).
   "email": "sari.wulandari@gmail.com",
   "whatsapp": "0812-3456-7890",
   "username": "sari.wulandari",
+  "avatarUrl": null,
   "students": [
     { "id": "s-aisyah", "name": "Aisyah Putri", "grade": "Kelas 8", "subjects": ["Matematika", "IPA"] }
   ],
@@ -294,6 +364,10 @@ jumlah "lewat jatuh tempo" tidak lagi ditulis di `description` (temuan #40c).
   "appVersion": "1.0.0"
 }
 ```
+
+`PUT /wali/akun` (temuan #48) — body `{ "whatsapp": "0812-3456-7890", "email":
+"sari@contoh.id" }`; keduanya opsional. **200** → bentuk `GET /wali/akun`
+terbaru. Email duplikat → `409 duplicate_field` dengan `details.field = "email"`.
 
 ### 3.3 Pendaftaran Siswa Baru
 
@@ -379,6 +453,32 @@ Stage `ditolak` menambahkan:
 { "rejection": { "reason": "…", "rejectedAt": "2026-11-26T…" } }
 ```
 
+**Usulan jadwal (temuan #45).** Saat tidak ada tutor yang cocok, pengelola
+mengusulkan hari/jam lain. `registration` lalu memuat:
+
+```json
+{
+  "scheduleProposal": {
+    "days": ["Selasa", "Kamis"],
+    "startTime": "16.00",
+    "note": "Tutor tersedia sore",
+    "status": "menunggu",
+    "proposedAt": "2026-11-30T05:20:00.000Z",
+    "decidedAt": "2026-12-01T05:20:00.000Z",
+    "decisionNote": "…"
+  }
+}
+```
+
+`scheduleProposal.status`: `menunggu` | `diterima` | `ditolak`. Wali menjawab
+lewat `POST /wali/pendaftaran/:id/usulan-jadwal/terima` atau `/tolak` (tanpa
+path param tambahan; body `/tolak` boleh `{ "note": "…" }`).
+
+- `terima` menyalin hari/jam usulan ke `registration.days`/`startTime`, mengosongkan
+  tutor terpilih, dan mengembalikan pendaftaran ke antrean pencocokan.
+- Usulan yang sudah dijawab → `409 already_processed`.
+- `terima` ditolak `409 already_processed` bila pendaftaran sudah punya pasangan.
+
 `GET /wali/pendaftaran?status=berjalan` — semua pendaftaran wali yang **belum
 menjadi pasangan les**, terbaru dulu (dipakai kartu "Pendaftaran berjalan" di
 Beranda wali):
@@ -416,8 +516,30 @@ Beranda wali):
 | GET | `/wali/jadwal?siswa=<id>` | Jadwal mingguan + rutin + pengajuan |
 | GET | `/wali/jadwal/:id` | Detail jadwal rutin (**kontrak frontend**) |
 | GET | `/wali/jadwal/rutin/:id` | Alias dari endpoint di atas |
+| POST | `/wali/jadwal/:routineId/berhenti` | Ajukan berhenti/cuti les (#49) |
 | POST | `/wali/pengajuan-jadwal` | Ajukan perubahan jadwal |
 | GET | `/wali/pengajuan-jadwal/:id` | Detail pengajuan |
+
+`POST /wali/jadwal/:routineId/berhenti` — `routineId` menerima ID sesi rutin
+(`PairSession`) atau ID pasangan. Body:
+
+```json
+{
+  "type": "cuti",
+  "effectiveFrom": "2026-12-10",
+  "until": "2026-12-24",
+  "reason": "Ujian sekolah"
+}
+```
+
+- `type`: `berhenti` (selesai permanen) | `cuti` (sementara).
+- `until` wajib untuk `cuti` dan harus setelah `effectiveFrom`.
+- `effectiveFrom` tidak boleh sebelum hari ini → `422 VALIDATION_ERROR`.
+- **200** → `{ id, pairId, studentName, type, effectiveFrom, until, reason, status, submittedAt }`.
+- Masih ada pengajuan `menunggu` untuk pasangan yang sama → `409 request_pending`
+  dengan `details.requestId`.
+- Jadwal sudah tidak aktif → `409 already_processed`.
+- Sesi rutin milik wali lain → `404 NOT_FOUND`.
 
 `GET /wali/jadwal`:
 
@@ -648,6 +770,7 @@ sehingga kartu riwayat tidak tampil kosong.
 | POST | `/wali/tagihan/:id/pembayaran` | Alias dari endpoint di atas (deprecated) |
 | GET | `/wali/pembayaran` | Riwayat transaksi |
 | GET | `/wali/pembayaran/:trxId` | Hasil transaksi (id atau externalId) |
+| GET | `/wali/pembayaran/:trxId/kuitansi` | Unduh kuitansi PDF (#54, opsional) |
 
 `GET /wali/tagihan`:
 
@@ -712,6 +835,10 @@ sehingga kartu riwayat tidak tampil kosong.
 `payment.status`: `berhasil` | `kedaluwarsa` | `gagal`.
 `bill.paid === bill.total` berarti lunas. Status tagihan turunan:
 `belum_bayar` (paid 0), `sebagian` (0 < paid < total), `lunas` (paid ≥ total).
+`bill.payments` (temuan #54) berisi riwayat transaksi tagihan itu dengan bentuk
+item yang sama seperti `GET /wali/pembayaran` (termasuk `number`, `source`,
+`balanceAfter`, `proof`), sehingga layar Detail Pembayaran bisa menampilkan
+sisa setelah tiap transaksi tanpa panggilan tambahan.
 
 `GET /wali/pembayaran` → array `Payment`:
 
@@ -719,17 +846,40 @@ sehingga kartu riwayat tidak tampil kosong.
 [
   {
     "id": "TRX-20261126-8845",
+    "number": "TRX-20261126-8845",
     "billId": "bill-fikri-current",
     "billPeriod": "2026-10-31T17:00:00.000Z",
+    "studentName": "Fikri Ramadhan",
     "amount": 300000,
     "method": "QRIS",
     "status": "berhasil",
-    "createdAt": "2026-11-26T14:02:41.115Z"
+    "createdAt": "2026-11-26T14:02:41.115Z",
+    "paidAt": "2026-11-26T14:02:41.115Z",
+    "source": "aplikasi",
+    "balanceAfter": 0,
+    "proof": { "name": "bukti.jpg", "size": 640000, "url": "/uploads/…" }
   }
 ]
 ```
 
-`GET /wali/pembayaran/:trxId` → `{ "payment": Payment, "bill": Bill }`.
+Temuan #54 menambahkan field berikut (semua **opsional** bagi frontend; yang
+sudah ada tetap):
+
+| Field | Arti |
+| --- | --- |
+| `number` | Nomor transaksi yang ditampilkan; sama dengan `id`, atau nomor stabil untuk data lama. |
+| `studentName` | Nama siswa pemilik tagihan. |
+| `paidAt` | Waktu pembayaran diterima (`null` bila belum). |
+| `source` | `aplikasi` (dibayar wali) atau `pengelola` (dicatat manual pengelola). |
+| `balanceAfter` | Sisa tagihan setelah transaksi ini. |
+| `proof` | Bukti pembayaran manual (`{ name, size, url? }`). |
+
+`GET /wali/pembayaran/:trxId` → `{ "payment": Payment, "bill": Bill }`, dengan
+`bill.payments` berisi semua transaksi tagihan itu.
+
+`GET /wali/pembayaran/:trxId/kuitansi` → `{ "name": "Kuitansi_TRX-….pdf",
+"size": 1894, "url": "/uploads/….pdf" }` (berkas PDF sungguhan lewat storage,
+bisa diunduh dari `url`). `404 NOT_FOUND` bila transaksi bukan milik wali.
 
 ### 3.8 Notifikasi (wali)
 
@@ -759,6 +909,8 @@ Semua endpoint memerlukan role `tutor`.
 | --- | --- |
 | GET | `/tutor/dashboard` |
 | GET | `/tutor/akun` |
+| PUT | `/tutor/akun` |
+| PUT | `/tutor/ketersediaan` |
 
 `GET /tutor/dashboard`:
 
@@ -767,10 +919,16 @@ Semua endpoint memerlukan role `tutor`.
   "tutor": { "name": "Kak Budi Santoso" },
   "nextSession": {
     "id": "cmwx3rvxs001l...",
+    "routineId": "ps-pr-rizky-ipa",
     "subject": "IPA",
     "start": "2026-11-24T11:30:00.000Z",
     "end": "2026-11-24T13:00:00.000Z",
-    "student": "Rizky Ananda",
+    "student": {
+      "name": "Rizky Ananda",
+      "initials": "RA",
+      "grade": "Kelas 10",
+      "avatarUrl": null
+    },
     "address": "…"
   },
   "tasks": [
@@ -781,6 +939,15 @@ Semua endpoint memerlukan role `tutor`.
       "description": "IPA · Rizky Ananda · Jumat",
       "count": 1,
       "to": "/tutor/presensi"
+    },
+    {
+      "id": "penawaran",
+      "icon": "user-plus",
+      "title": "1 penawaran menunggu jawaban",
+      "description": "Matematika · Aisyah Putri",
+      "count": 1,
+      "to": "/tutor/penawaran",
+      "actionLabel": "Lihat Penawaran"
     }
   ],
   "upcoming": [
@@ -796,6 +963,9 @@ Semua endpoint memerlukan role `tutor`.
 }
 ```
 
+Temuan #41 menambahkan tugas `penawaran` (`icon: "user-plus"`) yang hanya
+muncul bila ada penawaran `menunggu_konfirmasi` untuk tutor itu.
+
 `GET /tutor/akun`:
 
 ```json
@@ -804,6 +974,16 @@ Semua endpoint memerlukan role `tutor`.
   "initials": "BS",
   "role": "Tutor",
   "email": "budi.santoso@gmail.com",
+  "whatsapp": "0812-1111-2222",
+  "username": "budi.santoso",
+  "avatarUrl": null,
+  "availability": {
+    "days": ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"],
+    "availableFrom": "15.00",
+    "availableUntil": "21.00",
+    "subjects": ["Matematika", "IPA"],
+    "levels": ["SMP", "SMA"]
+  },
   "teaching": {
     "subjects": ["Matematika", "IPA"],
     "levels": "SMP–SMA",
@@ -815,6 +995,35 @@ Semua endpoint memerlukan role `tutor`.
 }
 ```
 
+`PUT /tutor/akun` (temuan #48) — body `{ "whatsapp": "…", "email": "…" }`, semua
+opsional; **200** → `GET /tutor/akun` terbaru. Email duplikat →
+`409 duplicate_field` (`details.field = "email"`).
+
+`PUT /tutor/ketersediaan` (temuan #48):
+
+```json
+{
+  "days": ["Senin", "Rabu", "Jumat"],
+  "availableFrom": "15.00",
+  "availableUntil": "21.00",
+  "subjects": ["Matematika"],
+  "levels": ["SMP", "SMA"]
+}
+```
+
+Semua field opsional; yang tidak dikirim memakai nilai lama. **200** →
+`GET /tutor/akun` terbaru.
+
+- Hari tak dikenal / jam tidak valid → `422 VALIDATION_ERROR` (`details.field`
+  = `days`/`availableFrom`/`availableUntil`).
+- Ketersediaan baru membuat jadwal aktif tidak lagi bisa diajar →
+  `409 active_schedule` dengan `details.schedules[]` =
+
+  ```json
+  [{ "id": "…", "day": "Sabtu", "startTime": "16.00", "endTime": "17.30",
+     "subject": "Matematika", "studentName": "Aisyah Putri" }]
+  ```
+
 ### 4.2 Presensi
 
 | Method | Path | Keterangan |
@@ -823,6 +1032,8 @@ Semua endpoint memerlukan role `tutor`.
 | GET | `/tutor/presensi/status?bulan=YYYY-MM` | Rekap per bulan |
 | GET | `/tutor/presensi/:id` | Detail sesi |
 | POST | `/tutor/presensi/:id` | Kirim presensi |
+| POST | `/tutor/presensi/:id/koreksi` | Ajukan koreksi presensi (#46) |
+| POST | `/tutor/presensi/:id/klarifikasi` | Klarifikasi keberatan wali (#47) |
 
 `GET /tutor/presensi`:
 
@@ -879,6 +1090,47 @@ Bentuk sesi tutor (`serializeTutorSession`):
 `attachment.url` terisi bila berkas tertaut ke `File` hasil
 `POST /tutor/dokumentasi` (temuan #27).
 
+Temuan #46/#47 menambahkan field berikut pada `record` (hanya bila relevan):
+
+```json
+{
+  "correction": { "id": "…", "reason": "…", "changes": { "topic": "…" }, "status": "menunggu", "submittedAt": "…", "decidedAt": "…", "note": "…" },
+  "clarification": { "message": "…", "submittedAt": "…" }
+}
+```
+
+`POST /tutor/presensi/:id/koreksi` (temuan #46) — tutor mengusulkan perbaikan
+presensi sebelum difinalisasi:
+
+```json
+{ "changes": { "topic": "Persamaan linear", "actualEnd": "17.20" }, "reason": "Salah ketik topik" }
+```
+
+`changes` hanya menerima `held`, `actualStart`, `actualEnd`, `studentPresent`,
+`topic`, `notes`, `cancelReason`; kunci lain diabaikan. **200** → sesi tutor
+dengan `record.correction` terbaru.
+
+- Sesi milik tutor lain → `404 NOT_FOUND`.
+- Presensi belum diisi → `409 not_filled`.
+- Presensi sudah final → `409 already_finalized`.
+- Masih ada koreksi `menunggu` untuk sesi itu → `409 correction_pending`.
+- `changes` kosong setelah difilter → `422 VALIDATION_ERROR` (`field: "changes"`).
+
+`POST /tutor/presensi/:id/klarifikasi` (temuan #47) — jawaban tutor atas
+keberatan wali:
+
+```json
+{ "message": "Sesi berlangsung penuh, bukti foto terlampir." }
+```
+
+**200** → sesi tutor dengan `record.clarification`. `message` wajib (min. 1
+karakter).
+
+- Sesi tidak sedang `keberatan` → `409 not_objected`.
+- Keberatan sudah diputuskan pengelola → `409 already_processed`.
+- Klarifikasi sudah pernah dikirim → `409 already_filled`.
+- Sesi milik tutor lain → `404 NOT_FOUND`.
+- Klarifikasi mengirim notifikasi ke pengelola.
 `GET /tutor/presensi/status?bulan=YYYY-MM`:
 
 ```json
@@ -1038,7 +1290,118 @@ didukung). `effectiveDate` dihitung dari sesi asal berikutnya, bukan hari
 tujuan, dan pengajuan ganda untuk sesi yang sama ditolak `409
 already_processed` dengan `details.requestId` (temuan #25).
 
-### 4.6 Notifikasi (tutor)
+### 4.6 Penawaran (tutor)
+
+| Method | Path | Keterangan |
+| --- | --- | --- |
+| GET | `/tutor/penawaran` | `{ waiting, history }` |
+| GET | `/tutor/penawaran/:id` | Detail penawaran milik tutor |
+| POST | `/tutor/penawaran/:id/terima` | Terima penawaran |
+| POST | `/tutor/penawaran/:id/tolak` | Tolak penawaran |
+
+Temuan #41: tutor menjawab penawaran langsung di aplikasi. Efeknya **identik**
+dengan pengelola yang mencatat jawaban lewat telepon — termasuk memperbarui
+status pendaftaran dan mengirim notifikasi ke wali — dan `answeredBy` mencatat
+siapa yang menjawab.
+
+`GET /tutor/penawaran` → `{ waiting: Offer[], history: Offer[] }`, terbaru dulu.
+Bentuk `Offer` sama dengan penawaran pengelola (bagian 5.4), ditambah:
+
+```json
+{
+  "answeredBy": "tutor",
+  "decline": { "reason": "jadwal_bentrok", "note": "…" }
+}
+```
+
+`answeredBy` (`"tutor"` | `"pengelola"`) hanya muncul setelah dijawab.
+
+`POST /tutor/penawaran/:id/terima` — tanpa body. **200** → `Offer` dengan
+`status: "diterima"`, `answeredBy: "tutor"`.
+
+`POST /tutor/penawaran/:id/tolak`:
+
+```json
+{ "reason": "jadwal_bentrok", "note": "Bentrok dengan jadwal lain." }
+```
+
+`reason` wajib salah satu `jadwal_bentrok` | `lokasi_jauh` | `tidak_menguasai` |
+`lainnya`, selain itu `422 VALIDATION_ERROR` (`field: "reason"`). **200** →
+`Offer` dengan `status: "ditolak"`. Penolakan mengosongkan tutor terpilih dan
+memasukkan tutor ke `declinedTutorIds` pendaftaran agar kembali ke antrean
+pencocokan.
+
+Error untuk kedua aksi: `404 NOT_FOUND` bila penawaran bukan milik tutor,
+`409 already_answered` bila sudah dijawab.
+
+### 4.7 Honor (tutor)
+
+| Method | Path | Keterangan |
+| --- | --- | --- |
+| GET | `/tutor/honor` | Daftar honor per bulan |
+| GET | `/tutor/honor/:bulan` | Rincian honor satu bulan (`YYYY-MM`) |
+| POST | `/tutor/honor/:bulan/konfirmasi` | Konfirmasi honor diterima / laporkan selisih |
+
+Temuan #50. Bentuk rincian sengaja **sama** dengan `GET
+/pengelola/honor/:bulan/:tutorId` (tanpa data tutor lain) agar frontend memakai
+tipe `HonorDetail` yang sama.
+
+`GET /tutor/honor`:
+
+```json
+[
+  {
+    "month": "2026-11",
+    "total": 3060000,
+    "paidAmount": 3060000,
+    "status": "lunas",
+    "sessions": 51,
+    "confirmedAt": "2026-11-25T17:00:00.000Z"
+  }
+]
+```
+
+`status`: `belum_bayar` | `sebagian` | `lunas`. `confirmedAt` bernilai `null`
+bila tutor belum mengonfirmasi.
+
+`GET /tutor/honor/:bulan`:
+
+```json
+{
+  "tutorId": "tt-dimas",
+  "name": "Kak Dimas Arya",
+  "shortName": "Kak Dimas",
+  "lines": [{ "rate": 60000, "amount": 1800000, "subject": "Fisika", "sessions": 30 }],
+  "sessions": 51,
+  "total": 3060000,
+  "method": "transfer",
+  "paidAmount": 3060000,
+  "lastPaidAt": "2026-11-20T…",
+  "payments": [{ "id": "…", "amount": 1500000, "method": "transfer", "paidAt": "…", "proof": { "name": "…", "size": 640000 } }],
+  "month": "2026-11",
+  "status": "lunas",
+  "confirmation": { "received": true, "confirmedAt": "2026-11-25T…" },
+  "sessionList": [ /* sesi tutor terfinalisasi bulan itu */ ]
+}
+```
+
+`404 NOT_FOUND` bila bulan itu belum dihitung untuk tutor tersebut.
+
+`POST /tutor/honor/:bulan/konfirmasi`:
+
+```json
+{ "received": true }
+{ "received": false, "note": "Kurang Rp200.000 dari hitungan saya." }
+```
+
+**200** → `GET /tutor/honor/:bulan` terbaru dengan `confirmation` terisi.
+Konfirmasi boleh diulang (menimpa jawaban sebelumnya).
+
+- Belum ada pembayaran sama sekali → `409 not_paid`.
+- `received: false` tanpa `note` → `422 VALIDATION_ERROR` (`field: "note"`).
+- `received: false` mengirim notifikasi ke pengelola (`kind: "honor"`).
+
+### 4.8 Notifikasi (tutor)
 
 | Method | Path |
 | --- | --- |
@@ -1120,6 +1483,7 @@ Semua endpoint memerlukan role `pengelola`.
 | PUT | `/pengelola/pendaftaran/:id` | Perbaiki data sebelum verifikasi (temuan #18) |
 | POST | `/pengelola/pendaftaran/:id/verifikasi` | Verifikasi |
 | POST | `/pengelola/pendaftaran/:id/tolak` | Tolak |
+| POST | `/pengelola/pendaftaran/:id/usulan-jadwal` | Usulkan hari/jam lain (#45) |
 
 `PUT /pengelola/pendaftaran/:id` hanya diterima saat status
 `menunggu_verifikasi`; setelah diverifikasi data terkunci dan endpoint
@@ -1195,6 +1559,95 @@ Item `ditolak` menambahkan:
 
 `POST …/verifikasi` tanpa body → mengembalikan pendaftaran berstatus `terverifikasi`.
 Verifikasi juga membuat akun siswa dan menautkannya ke wali.
+
+`POST /pengelola/pendaftaran/:id/usulan-jadwal` (temuan #45) — dipakai saat
+tidak ada tutor yang cocok dengan hari/jam yang diminta wali:
+
+```json
+{ "days": ["Selasa", "Kamis"], "startTime": "16.00", "note": "Tutor tersedia sore" }
+```
+
+**200** → pendaftaran dengan `scheduleProposal` (`status: "menunggu"`). Wali
+menerima notifikasi `kind: "les"`.
+
+- Hari tidak dikenal → `422 VALIDATION_ERROR` (`field: "days"`).
+- Sudah ada usulan `menunggu` → `409 proposal_pending`.
+- Pendaftaran sudah punya pasangan → `409 already_processed`.
+
+Item `terverifikasi` pada daftar/detail juga memuat `scheduleProposal` (bentuk
+sama) sehingga pengelola melihat usulan yang menunggu jawaban wali.
+
+### 5.2b Konsultasi Calon Wali
+
+| Method | Path | Akses | Keterangan |
+| --- | --- | --- | --- |
+| POST | `/publik/konsultasi` | Publik | Kirim formulir konsultasi (#44) |
+| GET | `/pengelola/konsultasi?status=` | pengelola | Daftar permintaan konsultasi |
+| PATCH | `/pengelola/konsultasi/:id` | pengelola | Ubah status / catatan |
+| POST | `/pengelola/konsultasi/:id/akun` | pengelola | Buat akun wali dari konsultasi |
+
+`POST /publik/konsultasi` (dibatasi 5 permintaan / 15 menit per IP):
+
+```json
+{
+  "parentName": "Rahma Fitriani",
+  "whatsapp": "0812-9090-1010",
+  "email": "rahma.fitriani@contoh.id",
+  "studentLevel": "SMP",
+  "subjects": ["Matematika", "IPA"],
+  "district": "Bangkalan",
+  "message": "Anak kelas 8 butuh pendampingan dua kali seminggu."
+}
+```
+
+`parentName` dan `whatsapp` wajib; sisanya opsional. **201** → `{ "id": "…" }`.
+Notifikasi `kind: "pendaftaran"` dikirim ke pengelola.
+
+`GET /pengelola/konsultasi` → array:
+
+```json
+[
+  {
+    "id": "konsul-0001",
+    "parentName": "Rahma Fitriani",
+    "whatsapp": "0812-9090-1010",
+    "email": "rahma.fitriani@contoh.id",
+    "studentLevel": "SMP",
+    "subjects": ["Matematika", "IPA"],
+    "district": "Bangkalan",
+    "message": "…",
+    "status": "baru",
+    "note": "Sudah dihubungi 1 Des",
+    "accountId": "u-rahma",
+    "createdAt": "…",
+    "updatedAt": "…"
+  }
+]
+```
+
+`status`: `baru` | `dihubungi` | `jadi_akun` | `ditutup`. `note`, `accountId`,
+dan `studentName` (bila konsultasi sudah ditautkan ke siswa) hanya muncul bila
+ada.
+
+`PATCH /pengelola/konsultasi/:id` — body `{ "status": "dihubungi", "note": "…" }`,
+keduanya opsional; **200** → item terbaru.
+
+`POST /pengelola/konsultasi/:id/akun` — membuat akun wali (role `wali`) dari
+data konsultasi, menautkan `accountId`, dan mengirim kredensial:
+
+```json
+{
+  "id": "konsul-0001",
+  "status": "jadi_akun",
+  "accountId": "u-rahma",
+  "account": { "id": "u-rahma", "username": "rahma.fitriani", "email": "…" },
+  "credentialDelivery": { "channel": "email", "to": "…", "status": "terkirim", "logId": "…" }
+}
+```
+
+- Email konsultasi kosong → `422 VALIDATION_ERROR` (`field: "email"`).
+- Email sudah dipakai → `409 duplicate_field`.
+- Akun untuk konsultasi ini sudah ada → `409 already_processed` (`details.accountId`).
 
 ### 5.3 Pencocokan Tutor
 
@@ -1311,6 +1764,10 @@ Penolakan menambahkan:
 ```json
 { "decline": { "reason": "jadwal_bentrok", "note": "…" } }
 ```
+
+Setelah dijawab, `Offer` juga memuat `answeredBy` (`"tutor"` | `"pengelola"`)
+— temuan #41: tutor bisa menjawab sendiri lewat bagian 4.6 dan efeknya sama
+dengan pengelola yang mencatat jawaban.
 
 `POST /pengelola/penawaran` menolak lebih awal bila pendaftaran belum punya
 tutor terpilih (`409 no_match`) atau penawaran untuk pendaftaran + tutor yang
@@ -1496,6 +1953,8 @@ Catatan: `draft` bebas berisi `pairId`/`offerId` (dan metadata lain dari draf);
 | POST | `/pengelola/presensi/final` | Finalisasi presensi bulan |
 | GET | `/pengelola/presensi/:id/keberatan` | Detail keberatan |
 | POST | `/pengelola/presensi/:id/keberatan` | Tinjau keberatan |
+| GET | `/pengelola/koreksi-presensi?status=` | Daftar koreksi dari tutor (#46) |
+| POST | `/pengelola/koreksi-presensi/:id` | Putuskan koreksi (#46) |
 
 `GET /pengelola/presensi`:
 
@@ -1552,6 +2011,82 @@ Hanya presensi `sudah_divalidasi` yang belum final yang diproses.
 
 `corrected` menentukan apakah presensi dikoreksi; `actualStart`/`actualEnd`
 diisi bila dikoreksi.
+
+`GET /pengelola/koreksi-presensi` (temuan #46) → array, `menunggu` lebih dulu:
+
+```json
+[
+  {
+    "id": "…",
+    "sessionId": "…",
+    "tutorId": "tt-budi",
+    "tutorName": "Kak Budi Santoso",
+    "studentName": "Rizky Ananda",
+    "subject": "Matematika",
+    "start": "2026-11-28T11:00:00.000Z",
+    "changes": { "topic": "Koreksi topik" },
+    "reason": "Salah ketik topik",
+    "status": "menunggu",
+    "submittedAt": "…",
+    "current": { "held": true, "topic": "…", "notes": "…", "validation": "belum_divalidasi" }
+  }
+]
+```
+
+`POST /pengelola/koreksi-presensi/:id`:
+
+```json
+{ "decision": "setujui", "note": "Diperbaiki." }
+```
+
+- `setujui` menerapkan `changes` ke presensi dan mengembalikan validasi ke
+  `belum_divalidasi` sehingga wali memvalidasi ulang.
+- **200** → baris koreksi dengan `status` `disetujui`/`ditolak`; notifikasi
+  dikirim ke tutor (dan wali bila disetujui).
+- Sudah diputuskan → `409 already_processed`; presensi sudah final →
+  `409 already_finalized`.
+
+### 5.7b Pengajuan Berhenti / Cuti
+
+| Method | Path | Keterangan |
+| --- | --- | --- |
+| GET | `/pengelola/pengajuan-berhenti?status=` | Daftar pengajuan wali (#49) |
+| POST | `/pengelola/pengajuan-berhenti/:id` | Putuskan pengajuan |
+
+`GET /pengelola/pengajuan-berhenti` → array:
+
+```json
+[
+  {
+    "id": "…",
+    "studentId": "s-aisyah",
+    "studentName": "Aisyah Putri",
+    "tutorName": "Kak Budi Santoso",
+    "pairId": "pr-aisyah",
+    "type": "cuti",
+    "effectiveFrom": "2026-12-10T17:00:00.000Z",
+    "until": "2026-12-24T17:00:00.000Z",
+    "reason": "Ujian sekolah",
+    "status": "menunggu",
+    "submittedAt": "…"
+  }
+]
+```
+
+`status`: `menunggu` | `disetujui` | `ditolak`.
+
+`POST /pengelola/pengajuan-berhenti/:id`:
+
+```json
+{ "decision": "setujui", "note": "Disetujui, semoga ujiannya lancar." }
+```
+
+- `setujui` + `type = "berhenti"`: pasangan menjadi `selesai` dan semua sesi
+  terjadwal sejak `effectiveFrom` dibatalkan.
+- `setujui` + `type = "cuti"`: sesi dalam rentang `effectiveFrom`–`until`
+  dibatalkan (pasangan tetap aktif setelah cuti selesai).
+- Kedua pihak (wali & tutor) menerima notifikasi `kind: "jadwal"`.
+- **200** → baris pengajuan terbaru. Sudah diputuskan → `409 already_processed`.
 
 ### 5.8 Honor
 
@@ -1672,6 +2207,18 @@ honor dari sesi yang sudah difinalisasi. Tanpa `bulan`, memakai bulan berjalan.
 ada tidak perlu berubah; `payments[]` adalah riwayat cicilan sebenarnya
 (temuan #34). Bukti kini punya `url` sehingga bisa dibuka kembali.
 
+Temuan #50: detail honor (dan item rekap) juga membawa `confirmation` dari
+konfirmasi tutor:
+
+```json
+{
+  "confirmation": { "received": true, "note": "Sesuai", "confirmedAt": "2026-11-25T17:00:00.000Z" }
+}
+```
+
+`confirmation` bernilai `null` bila tutor belum mengonfirmasi. Bila tutor
+melaporkan `received: false`, muncul `kind: "honor"` pada notifikasi pengelola.
+
 `POST /pengelola/honor/:bulan/:tutorId/bayar` — `multipart/form-data`:
 
 | Field | Wajib | Keterangan |
@@ -1725,6 +2272,7 @@ terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
 | POST | `/pengelola/tutor` | buat tutor + akun login |
 | GET | `/pengelola/tutor/:id` | detail tutor |
 | PUT | `/pengelola/tutor/:id` | ubah tutor |
+| PUT | `/pengelola/tutor/:id/foto` | unggah foto tutor (#52, multipart `file`) |
 | PATCH | `/pengelola/tutor/:id/status` | body `{ "status": "aktif" | "nonaktif" }` |
 | GET | `/pengelola/siswa` | query `query`, `subject`, `district`, `status` |
 | GET | `/pengelola/siswa/:id` | detail siswa |
@@ -1767,6 +2315,29 @@ terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
   "rate": 60000
 }
 ```
+
+Membuat tutor sekaligus membuat akun login. Respons pembuatan memuat
+`credentialDelivery` (temuan #36):
+
+```json
+{
+  "id": "tt-baru",
+  "credentialDelivery": {
+    "channel": "email",
+    "to": "budi.santoso@gmail.com",
+    "status": "terkirim",
+    "logId": "…"
+  }
+}
+```
+
+`channel`: `email` | `whatsapp`; `status`: `terkirim` | `gagal`. Tanpa SMTP
+terkonfigurasi, pengiriman email ditandai `simulated` pada Riwayat Notifikasi
+dan `status` tetap jujur (`gagal` bila benar-benar tidak terkirim).
+
+`PUT /pengelola/tutor/:id/foto` (temuan #52) — `multipart/form-data` field
+`file`, aturan sama dengan `PUT /auth/me/foto` (JPG/PNG/WEBP ≤ 2 MB). **200**
+→ `{ "avatarUrl": "/uploads/avatars/…png" }`.
 
 `GET /pengelola/siswa` → array `StudentRow`:
 
@@ -1833,9 +2404,10 @@ ditolak `409 active_schedule` bila masih ada jadwal les aktif:
 ```
 
 `POST /pengelola/tutor` membuat akun login tutor dengan password sementara
-(default `pintara123`) yang **tidak pernah dikembalikan** API. `email` wajib
-karena password sementara dikirim ke email tutor (temuan #8); body tanpa
-`email` ditolak `422 VALIDATION_ERROR`.
+**acak per akun** (temuan #36) yang **tidak pernah dikembalikan** API. `email`
+wajib karena password sementara dikirim ke email tutor (temuan #8); body tanpa
+`email` ditolak `422 VALIDATION_ERROR`. Respons pembuatan memuat
+`credentialDelivery` (lihat 5.10).
 
 **Nomor pendaftaran (#14) dan nomor transaksi (#33).** Nomor pendaftaran
 dibentuk `REG-<tahun>-<urut>` dan nomor transaksi `TRX-<YYYYMMDD>-<urut>`,
@@ -1913,9 +2485,19 @@ dari balapan maupun data seed. `PaymentTransaction.externalId` unik, jadi
 [{ "id": "s-aisyah", "name": "Aisyah Putri", "grade": "8 SMP", "status": "aktif" }]
 ```
 
-`POST /pengelola/akun/:id/reset-password` → `{ "email": "sari.wulandari@gmail.com" }`.
-Password sementara hanya dikirim ke email dan **tidak pernah** dikembalikan.
-Email/username duplikat → `409 duplicate_field` dengan `details.field`.
+`POST /pengelola/akun/:id/reset-password` →
+
+```json
+{
+  "email": "sari.wulandari@gmail.com",
+  "credentialDelivery": { "channel": "email", "to": "sari.wulandari@gmail.com", "status": "terkirim", "logId": "…" }
+}
+```
+
+Password sementara **acak per akun** (temuan #36), hanya dikirim ke email/WhatsApp
+dan **tidak pernah** dikembalikan. `POST /pengelola/akun` juga mengembalikan
+`credentialDelivery` dengan bentuk yang sama. Email/username duplikat →
+`409 duplicate_field` dengan `details.field`.
 
 ### 5.12 Rekap & Riwayat Les
 
@@ -1964,9 +2546,12 @@ Email/username duplikat → `409 duplicate_field` dengan `details.field`.
 | Method | Path | Catatan |
 | --- | --- | --- |
 | GET | `/pengelola/laporan-keuangan` | query `bulan` |
-| GET | `/pengelola/tagihan` | query `bulan` |
+| GET | `/pengelola/tagihan` | query `bulan` / `periode` |
 | GET | `/pengelola/tagihan/:id` | rincian tagihan |
 | POST | `/pengelola/tagihan/:id/pembayaran` | catat pembayaran manual |
+| GET | `/pengelola/tarif` | tarif per jenjang (#42) |
+| PUT | `/pengelola/tarif` | simpan tarif (#42) |
+| POST | `/pengelola/tagihan/terbitkan` | terbitkan tagihan bulan (#42) |
 | POST | `/pengelola/laporan-keuangan/unduh` | buat PDF/XLSX |
 
 `GET /pengelola/laporan-keuangan` → `FinanceSummary`:
@@ -2078,6 +2663,65 @@ Respons `ReportFile`:
 Berkas benar-benar dibuat (PDF via `pdfkit`, XLSX via `exceljs`) dan disimpan
 lewat `StorageService` (lokal atau S3).
 
+`GET /pengelola/tagihan` juga memuat `generatedAt` (temuan #42) — waktu terakhir
+tagihan periode itu diterbitkan, atau `null` bila belum pernah. `?periode=`
+diterima sebagai alias `?bulan=`.
+
+#### Tarif & penerbitan tagihan (temuan #42)
+
+| Method | Path | Keterangan |
+| --- | --- | --- |
+| GET | `/pengelola/tarif` | Tarif per jenjang |
+| PUT | `/pengelola/tarif` | Simpan tarif |
+| POST | `/pengelola/tagihan/terbitkan` | Terbitkan tagihan satu bulan |
+
+`GET /pengelola/tarif`:
+
+```json
+{
+  "rates": [
+    { "level": "SD", "subject": null, "pricePerSession": 50000 },
+    { "level": "SMP", "subject": null, "pricePerSession": 75000 },
+    { "level": "SMA", "subject": "Fisika", "pricePerSession": 100000 }
+  ]
+}
+```
+
+`subject: null` berarti tarif berlaku untuk semua mapel jenjang itu; tarif
+dengan `subject` lebih spesifik menang.
+
+`PUT /pengelola/tarif`:
+
+```json
+{ "rates": [{ "level": "SMP", "pricePerSession": 80000 }] }
+```
+
+**200** → `GET /pengelola/tarif` terbaru. `level` wajib `SD`/`SMP`/`SMA` dan
+`pricePerSession` bilangan bulat > 0, selain itu `422 VALIDATION_ERROR`
+(`details.field` = `rates.<index>.level` / `rates.<index>.pricePerSession`).
+
+`POST /pengelola/tagihan/terbitkan` — body `{ "month": "2026-12" }` (opsional;
+tanpa `month` memakai bulan berjalan):
+
+```json
+{
+  "month": "2026-12",
+  "created": 3,
+  "skipped": [{ "studentId": "s-fikri", "reason": "sudah_ada" }],
+  "generatedAt": "2026-12-01T02:00:00.000Z"
+}
+```
+
+- Jumlah sesi dihitung dari sesi yang benar-benar terjadwal pada bulan itu dan
+  tidak dibatalkan; sesi batal tidak ditagihkan.
+- Penerbitan **idempoten per siswa + periode**: siswa yang tagihannya sudah ada
+  masuk `skipped` (`sudah_ada`), bukan dibuat dobel. Alasan lain:
+  `tidak_ada_sesi`, `tarif_belum_diisi`.
+- Tidak ada satu pun tagihan baru → `409 already_generated` dengan
+  `details.month` dan `details.skipped`.
+- Job otomatis berjalan setiap tanggal 1 pukul 02.00 (`BILLING_DUE_DAY` untuk
+  jatuh tempo, default tanggal 16) dan mengirim notifikasi `tagihan` ke wali.
+
 ### 5.14 Pengaturan Notifikasi
 
 | Method | Path |
@@ -2152,6 +2796,22 @@ ditulis ke Riwayat Notifikasi sebagai `pengingat-jadwal`/`pengingat-presensi`.
 Notifikasi yang sama tidak dibuat berulang untuk sesi yang sama. Mengubah
 `enabled`/`hoursBefore`/`daysAfter` langsung berlaku pada job berikutnya.
 
+**Ringkasan harian pengelola (temuan #53).** Job yang sama juga membuat satu
+notifikasi ringkasan per kondisi — bukan satu per data — dan hanya sekali per
+hari (judul sama tidak dikirim ulang pada hari yang sama):
+
+| Kondisi | `kind` | Isi | `to` |
+| --- | --- | --- | --- |
+| Tagihan lewat jatuh tempo | `tagihan` | jumlah tagihan + sisa total | `/pengelola/laporan-keuangan/tagihan` |
+| Presensi tervalidasi belum final | `presensi` | jumlah presensi | `/pengelola/presensi` |
+| Presensi lewat > 2 hari belum diisi | `presensi` | jumlah + sebaran per tutor | `/pengelola/presensi` |
+| Penawaran > 2 hari belum dijawab | `penawaran` | jumlah + penawaran terlama | `/pengelola/les/penawaran/:id` |
+| Pendaftaran > 2 hari belum diverifikasi | `pendaftaran` | jumlah + nomor pendaftaran | `/pengelola/pendaftaran` |
+
+Selain job, aksi nyata juga membuat notifikasi pengelola: pembayaran tagihan
+berhasil (`kind: "pembayaran"`) dan ulasan wali dengan `rating ≤ 2`
+(`kind: "ulasan"`).
+
 `POST /pengelola/pengingat/jalankan` menjalankan seluruh job tanpa menunggu
 cron (untuk uji/operasional):
 
@@ -2162,10 +2822,18 @@ cron (untuk uji/operasional):
   "attendance": 0,
   "validation": 1,
   "failing": 1,
-  "disabled": []
+  "disabled": [],
+  "overdueBills": 2,
+  "readyToFinalize": 1,
+  "lateAttendance": 3,
+  "pendingOffers": 0,
+  "staleRegistrations": 1
 }
 ```
 
+`schedule`/`attendance`/`validation`/`failing` adalah jumlah pengingat lama;
+`overdueBills`…`staleRegistrations` adalah jumlah ringkasan #53 yang dibuat
+pada pemanggilan itu (`0` bila tidak ada kondisi atau sudah dikirim hari ini).
 `disabled` berisi id pengaturan yang dimatikan sehingga job-nya dilewati.
 Job dapat dimatikan menyeluruh lewat `REMINDERS_ENABLED=false`.
 
@@ -2192,6 +2860,7 @@ Job dapat dimatikan menyeluruh lewat `REMINDERS_ENABLED=false`.
       ],
       "sentAt": "2026-11-26T01:00:00.000Z",
       "status": "gagal",
+      "simulated": true,
       "message": "Halo Sari, ...",
       "attempts": 2,
       "lastAttemptAt": "2026-11-26T01:05:00.000Z",
@@ -2206,19 +2875,29 @@ Job dapat dimatikan menyeluruh lewat `REMINDERS_ENABLED=false`.
 
 `status`: `terkirim` | `gagal`. `periode`: `hari-ini` | `7-hari` | `bulan-ini` | `bulan-lalu`.
 `kind`: `pengingat-jadwal`, `pengingat-presensi`, `pendaftaran-baru`,
-`hasil-verifikasi`, `penawaran-tutor`, `keberatan-presensi`, `rekap-honor`.
+`hasil-verifikasi`, `penawaran-tutor`, `keberatan-presensi`, `rekap-honor`,
+`kredensial-akun`.
+
+**Pengiriman nyata (temuan #39).** Channel `email` benar-benar dikirim lewat
+SMTP (`nodemailer`) memakai konfigurasi `SMTP_*`. Bila SMTP belum diatur,
+pengiriman tetap dicoba dengan transport simulasi dan baris log ditandai
+`simulated: true` sehingga Riwayat Notifikasi jujur. Channel `whatsapp`
+selalu `simulated: true` karena belum ada penyedia; statusnya `terkirim`
+(artinya "sudah diproses") dan frontend menampilkan label "Simulasi".
 
 `POST /pengelola/riwayat-notifikasi/:id/kirim-ulang`:
-- Log biasa → status menjadi `terkirim`, `resentAt` diisi, `attempts` bertambah.
-- Log `permanent` (kontak tidak valid) → tetap gagal; `409 resend_failed`.
+- Log biasa → status diambil dari hasil pengiriman; bila berhasil menjadi
+  `terkirim`, `resentAt` diisi, `attempts` bertambah.
+- Log `permanent` (kontak tidak valid) → tetap gagal; `409 resend_failed`
+  dengan `details.reason` dan `details.permanent: true`.
+- Penyedia menolak pesan → tetap `409 resend_failed` (status log tersimpan
+  `gagal` beserta alasannya, bukan diasumsikan berhasil).
 
 `POST /pengelola/riwayat-notifikasi/kirim-ulang` body
 `{ "jenis"?: "...", "periode"?: "bulan-ini" }` → `{ "sent": ["Sari Wulandari"], "stillFailed": 1 }`.
 
 Penyaringan `periode` memakai `resentAt ?? sentAt`, sama dengan dasar periode
-pada daftar (temuan #39c). Pengiriman masih **simulasi**: status log diubah
-menjadi `terkirim` tanpa benar-benar mengirim pesan ke penyedia (lihat #39b di
-laporan integrasi).
+pada daftar (temuan #39c).
 
 ---
 
@@ -2246,8 +2925,12 @@ Tersedia untuk `wali`, `tutor`, dan `pengelola` dengan prefix peran masing-masin
 ```
 
 `kind`: `validasi` | `tagihan` | `jadwal` | `pembayaran` | `les`
-(tutor juga memakai `presensi`, `keberatan`, `pengingat`, `rekap`, `honor`
-pada tipe frontend; backend menyimpannya sebagai string bebas).
+(tutor juga memakai `presensi`, `keberatan`, `pengingat`, `rekap`, `honor`,
+`penawaran`; pengelola memakai `pendaftaran`, `perubahan-jadwal`,
+`notifikasi-gagal`, `keberatan`, `penawaran`, `pembayaran`, dan ringkasan
+harian #53 `tagihan`, `presensi`, `ulasan`, `les`, `honor`, `konsultasi`).
+Backend menyimpan `kind` sebagai string bebas; frontend menampilkan ikon
+lonceng untuk jenis yang belum punya ikon khusus.
 `to` adalah rute frontend tujuan saat notifikasi diketuk.
 
 ### POST `/{peran}/notifikasi/:id/dibaca`
@@ -2270,6 +2953,46 @@ Alias `/:id/read` dan `/read-all` berperilaku sama.
 
 ---
 
+## 6b. Realtime · `GET /events` (SSE)
+
+| Method | Path | Akses |
+| --- | --- | --- |
+| GET | `/events` | Semua login (header `Authorization`) |
+
+Temuan #51: server mendorong notifikasi dan sinyal perubahan data tanpa polling.
+Koneksi adalah **Server-Sent Events** (`Content-Type: text/event-stream`).
+Frontend memakai `fetch` (bukan `EventSource`) agar header `Authorization`
+tetap terkirim; tanpa token yang sah endpoint membalas `401 UNAUTHORIZED`.
+
+Aliran:
+
+```
+: connected
+
+event: notification
+data: {"kind":"tagihan","title":"Tagihan Desember terbit","body":"Aisyah Putri · Rp600.000","to":"/wali/tagihan/bill-…","createdAt":"2026-12-01T02:00:00.000Z"}
+
+: ping
+
+event: invalidate
+data: {"scope":"jadwal"}
+```
+
+- `event: notification` — notifikasi baru untuk pengguna tersebut. Frontend
+  cukup me-refresh daftar notifikasi / menampilkan toast.
+- `event: invalidate` — data berubah tanpa notifikasi (mis. jadwal, tagihan);
+  `scope` adalah nama area yang perlu di-invalidate.
+- `: ping` dikirim tiap `SSE_PING_INTERVAL` detik (default 25) agar koneksi
+  tidak diputus proxy. Baris berawalan `:` adalah komentar SSE, bukan event.
+- Satu pengguna boleh membuka beberapa tab; setiap event dikirim ke semuanya.
+- Bila server berjalan lebih dari satu instance, event diteruskan lewat Redis
+  pub/sub sehingga semua instance ikut mengirim. Tanpa Redis, pengiriman tetap
+  berjalan dalam satu proses.
+
+Klien wajib menyambung ulang saat koneksi terputus (lihat `retry` standar SSE).
+
+---
+
 ## 7. Enum & Status
 
 | Domain | Nilai |
@@ -2277,17 +3000,28 @@ Alias `/:id/read` dan `/read-all` berperilaku sama.
 | Peran | `wali`, `tutor`, `pengelola` |
 | Status pendaftaran | `menunggu_verifikasi`, `terverifikasi`, `ditolak` |
 | Stage pendaftaran (wali) | `menunggu_verifikasi`, `pencocokan_tutor`, `selesai`, `ditolak` |
+| Status usulan jadwal (#45) | `menunggu`, `diterima`, `ditolak` |
 | Status penawaran | `menunggu_konfirmasi`, `diterima`, `ditolak` |
+| Yang menjawab penawaran (#41) | `tutor`, `pengelola` |
+| Alasan penolakan penawaran | `jadwal_bentrok`, `lokasi_jauh`, `tidak_menguasai`, `lainnya` |
 | Validasi presensi | `belum_divalidasi`, `sudah_divalidasi`, `keberatan` |
+| Status koreksi presensi (#46) | `menunggu`, `disetujui`, `ditolak` |
+| Status pengajuan berhenti/cuti (#49) | `menunggu`, `disetujui`, `ditolak` |
+| Jenis pengajuan berhenti (#49) | `berhenti`, `cuti` |
 | Status perubahan jadwal | `ditinjau_pengelola`, `konfirmasi_tutor`, `disetujui`, `ditolak` |
 | Status pembayaran | `berhasil`, `kedaluwarsa`, `gagal` |
+| Sumber pembayaran (#54) | `aplikasi`, `pengelola` |
 | Status tagihan (turunan) | `belum_bayar`, `sebagian`, `lunas` |
 | Status honor | `belum_dihitung`, `dihitung` |
+| Status honor per tutor | `belum_bayar`, `sebagian`, `lunas` |
 | Status akun (tutor/siswa/akun) | `aktif`, `nonaktif` |
+| Status konsultasi (#44) | `baru`, `dihubungi`, `jadi_akun`, `ditutup` |
 | Status sesi rekap les | `belum_dikumpulkan`, `belum_divalidasi`, `sudah_divalidasi`, `keberatan`, `tidak_terlaksana` |
 | Kanal notifikasi | `whatsapp`, `email`, `aplikasi` |
+| Kanal kredensial (#36) | `email`, `whatsapp` |
+| Status pengiriman kredensial | `terkirim`, `gagal` |
 | Status log notifikasi | `terkirim`, `gagal` |
-| Jenis log notifikasi | `pengingat-jadwal`, `pengingat-presensi`, `pendaftaran-baru`, `hasil-verifikasi`, `penawaran-tutor`, `keberatan-presensi`, `rekap-honor` |
+| Jenis log notifikasi | `pengingat-jadwal`, `pengingat-presensi`, `pendaftaran-baru`, `hasil-verifikasi`, `penawaran-tutor`, `keberatan-presensi`, `rekap-honor`, `kredensial-akun` |
 | Jenis laporan | `ringkasan`, `tagihan`, `honor`, `lengkap` |
 | Format laporan | `pdf`, `xlsx` |
 
@@ -2295,7 +3029,9 @@ Alias `/:id/read` dan `/read-all` berperilaku sama.
 
 ## 8. Aturan Penting
 
-- **Tidak ada registrasi publik.** Akun dibuat lewat seed/operasional.
+- **Tidak ada registrasi publik.** Akun dibuat lewat seed/operasional atau oleh
+  pengelola. Satu-satunya endpoint publik non-auth adalah `POST
+  /publik/konsultasi` (formulir minat, bukan pembuatan akun).
 - **Jadwal → sesi les.** `PairSession` dimaterialisasi menjadi `LessonSession`
   untuk minggu-minggu ke depan. Sesi lampau tidak dibuat ulang; sesi yang sudah
   memiliki presensi tidak dihapus saat jadwal diubah.
@@ -2304,22 +3040,38 @@ Alias `/:id/read` dan `/read-all` berperilaku sama.
 - **Presensi.** Hanya tutor pemilik sesi yang boleh mengisi. Wali dapat
   menyetujui, mengajukan keberatan, atau memberi ulasan. Pengelola memfinalisasi
   presensi tervalidasi dan meninjau keberatan.
-- **Pembayaran.** Disimulasikan; nominal tidak boleh melebihi sisa tagihan.
+- **Pembayaran.** Disimulasikan untuk metode gateway; pembayaran manual pengelola
+  mendapat `source: "pengelola"` dan nomor `TRX-YYYYMMDD-NNNN`.
 - **Honor.** Dihitung dari sesi terfinalisasi pada bulan berjalan memakai tarif
-  tutor per mapel.
+  tutor per mapel. Tutor dapat melihat dan mengonfirmasi honor sendiri
+  (`GET /tutor/honor`, `POST /tutor/honor/:bulan/konfirmasi`).
 - **Data master.** Tutor dan siswa tidak pernah dihapus, hanya dinonaktifkan.
   Penonaktifan ditolak `409 active_schedule` selama masih ada jadwal les aktif.
   Membuat tutor juga membuat akun login dengan password sementara.
-- **Akun.** Password tidak pernah dikembalikan API. Buat akun dan reset password
-  memakai password sementara (default `pintara123`) yang dikirim ke email.
-  Email/username duplikat → `409 duplicate_field`.
+- **Akun.** Password tidak pernah dikembalikan API. Setiap akun baru dan setiap
+  reset password memakai password sementara **acak** (temuan #36) yang dikirim
+  lewat email/WhatsApp; `mustChangePassword` menjadi `true` sampai pengguna
+  menggantinya lewat `POST /auth/ganti-password`. `POST /auth/lupa-password`
+  selalu `204` dan mengirim password sementara baru bila akun ada. Email/username
+  duplikat → `409 duplicate_field`.
+- **Foto profil.** `PUT /auth/me/foto` dan `PUT /pengelola/tutor/:id/foto`
+  menerima JPG/PNG/WEBP maks. 2 MB; `avatarUrl` ikut di semua respons yang
+  menampilkan orang (tutor, wali, siswa) dan muncul di SSE bila berubah.
+- **Realtime.** `GET /events` mengirim `notification` dan `invalidate` lewat SSE.
+  Tanpa Redis pengiriman terbatas pada proses yang melayani koneksi; dengan
+  Redis semua instance ikut meneruskan.
 - **Laporan.** `POST /pengelola/laporan-keuangan/unduh` membuat berkas PDF/XLSX
   sungguhan dan menyimpannya lewat storage (lokal/S3), lalu mengembalikan URL.
+- **Tagihan bulanan.** `POST /pengelola/tagihan/terbitkan` (dan job tanggal 1)
+  menghitung sesi terjadwal yang tidak batal × tarif jenjang; idempoten per
+  siswa + periode dan menolak `409 already_generated` bila tidak ada tagihan baru.
 - **Pengaturan notifikasi.** Template memakai variabel `{nama}`; variabel tak
   dikenal → `422 VALIDATION_ERROR` dengan `details.variables`.
 - **Riwayat notifikasi.** Log dicatat dari kejadian nyata (pendaftaran,
-  verifikasi, penawaran, keberatan, finalisasi presensi, rekap honor). Log gagal
-  dapat dikirim ulang; log dengan kontak tidak valid tetap gagal (`permanent`).
+  verifikasi, penawaran, keberatan, finalisasi presensi, rekap honor, kredensial
+  akun). Email benar-benar dikirim lewat SMTP; WhatsApp masih `simulated`. Log
+  gagal dapat dikirim ulang; log dengan kontak tidak valid tetap gagal
+  (`permanent`, `409 resend_failed`).
 - **Rate limit.** Global `THROTTLE_LIMIT` per `THROTTLE_TTL` detik per IP; login
   memakai `AUTH_THROTTLE_LIMIT`.
 - **Cache.** Dashboard/daftar tertentu memakai Redis dengan TTL
@@ -2340,16 +3092,16 @@ diri, sehingga perubahannya justru akan merusak kontrak:
 - **Pencabutan token saat logout (#9).** Belum diterapkan; token JWT tetap sah
   sampai `JWT_EXPIRES_IN`. Bila dibutuhkan, tambahkan blacklist Redis atau
   access token pendek + refresh token.
-- **Undangan akun tutor (#36a).** Backend belum punya layanan email, jadi tidak
-  ada notifikasi/log "undangan terkirim". Password sementara tetap dibuat dan
-  hanya dikembalikan lewat email pada implementasi nyata.
-- **Pengiriman ulang notifikasi (#39b).** Masih **simulasi**: status log diubah
-  menjadi `terkirim` tanpa mengirim pesan sungguhan.
 - **Notifikasi yang sumbernya selesai (#37c).** Sifatnya opsional. Notifikasi
   lama tidak dihapus/ditandai otomatis, tetapi tidak dibuat ulang oleh job
   pengingat setelah sumbernya beres (tagihan lunas, presensi terisi, sesi
   sudah lewat), sehingga daftar tidak bertambah dan wali/tutor dapat menandai
   dibaca seperti biasa.
+- **Pemotongan foto profil (#52).** Backend menyimpan berkas apa adanya (tanpa
+  crop 256×256) karena `sharp` tidak dipasang; frontend sudah menampilkan
+  avatar dengan `object-fit: cover`, sehingga hasil visual tetap persegi.
+- **WhatsApp (#39).** Belum ada penyedia WhatsApp, jadi channel ini selalu
+  ditandai `simulated`. Email sudah nyata lewat SMTP.
 
 Akun demo dan cara menjalankan ada di [`README.md`](../README.md).
 Pemetaan tipe frontend ada di [`CONTRACT.md`](./CONTRACT.md).

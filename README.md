@@ -17,42 +17,62 @@ Kontrak API mengikuti tipe dan pemanggilan pada repo frontend PINTARA (`wali`, `
 | Validasi | class-validator + class-transformer |
 | Auth | JWT Bearer + bcrypt |
 | Storage | Disk lokal (`uploads/`) atau S3-compatible (MinIO/R2/AWS S3) |
+| Email | `nodemailer` + SMTP (transport simulasi bila SMTP kosong) |
+| Realtime | Server-Sent Events (`GET /events`) + Redis pub/sub opsional |
 | Keamanan | Helmet, CORS, throttler global |
-| Job terjadwal | `@nestjs/schedule` (pengingat jadwal & presensi) |
+| Job terjadwal | `@nestjs/schedule` (pengingat jadwal/presensi, tagihan bulanan, ringkasan harian) |
 
 ## Fitur per Peran
 
 **Wali murid (`wali`)**
 - Dashboard ringkasan, profil, dan akun (termasuk kontak LBB)
 - Pendaftaran siswa baru, status pendaftaran, dan kontak LBB
-- Jadwal les mingguan, detail jadwal rutin, pengajuan perubahan jadwal
+- Jadwal les mingguan, detail jadwal rutin, pengajuan perubahan jadwal,
+  pengajuan berhenti/cuti
+- Jawaban atas usulan jadwal pengelola saat belum ada tutor yang cocok
 - Presensi: daftar menunggu validasi, riwayat, setujui, keberatan, ulasan sesi
 - Riwayat les per bulan dengan ringkasan per mapel
-- Tagihan SPP, detail tagihan, pembayaran (payment gateway simulasi), riwayat & hasil pembayaran
+- Tagihan SPP, detail tagihan, pembayaran (payment gateway simulasi), riwayat &
+  hasil pembayaran, unduh kuitansi
 - Notifikasi (baca satu / baca semua)
+- Ubah kontak akun & foto profil
 
 **Tutor (`tutor`)**
-- Dashboard ringkasan, akun & data pengajaran
-- Presensi: sesi yang harus diisi, status per bulan, detail sesi, kirim presensi
+- Dashboard ringkasan, akun & data pengajaran, ubah kontak/ketersediaan, foto profil
+- Presensi: sesi yang harus diisi, status per bulan, detail sesi, kirim presensi,
+  ajukan koreksi, klarifikasi keberatan wali
 - Unggah dokumentasi sesi (multipart)
 - Riwayat mengajar per bulan/siswa
 - Jadwal mingguan (4 minggu), detail sesi, pengajuan perubahan jadwal
+- Penawaran: lihat, terima, atau tolak langsung dari aplikasi
+- Honor: lihat rincian per bulan dan konfirmasi diterima / laporkan selisih
 - Notifikasi (baca satu / baca semua)
 
-**Pengingat otomatis**
+**Realtime**
+- `GET /events` (SSE) mendorong notifikasi baru dan sinyal invalidasi data
+  (jadwal, tagihan, dan sebagainya) tanpa polling.
+
+**Pengingat otomatis & tagihan**
 - Job tiap 10 menit: pengingat jadwal ke tutor, pengingat presensi yang belum
-  diisi, rekap sesi menunggu validasi ke wali, dan rekap notifikasi gagal ke
-  pengelola. Semua mengikuti menu Pengaturan Notifikasi.
+  diisi, rekap sesi menunggu validasi ke wali, rekap notifikasi gagal ke
+  pengelola, plus ringkasan harian pengelola (tagihan lewat tempo, presensi
+  siap final, presensi telat, penawaran menggantung, pendaftaran basi).
+- Job bulanan tanggal 1 pukul 02.00 menerbitkan tagihan dari sesi terjadwal
+  (tarif per jenjang, idempoten per siswa + periode).
+- Semua mengikuti menu Pengaturan Notifikasi.
 
 **Pengelola (`pengelola`)**
 - Dashboard operasional & menu "Lainnya"
-- Verifikasi / penolakan pendaftaran
+- Verifikasi / penolakan pendaftaran, usulan jadwal saat tidak ada tutor cocok
+- Konsultasi calon wali (daftar, ubah status, buat akun wali)
 - Pencocokan tutor (kandidat, skor, pemilihan tutor)
 - Penawaran ke tutor: draf, kirim, terima, tolak
 - Papan jadwal, draf jadwal per penawaran/pair, simpan jadwal (deteksi bentrok)
-- Review pengajuan perubahan jadwal
-- Rekap presensi, finalisasi presensi, review keberatan
+- Review pengajuan perubahan jadwal, pengajuan berhenti/cuti
+- Rekap presensi, finalisasi presensi, review keberatan, putuskan koreksi presensi
 - Rekap honor, kalkulasi honor, detail honor, pembayaran honor (dengan bukti)
+- Tarif per jenjang, penerbitan tagihan bulanan
+- Data master tutor & siswa, manajemen akun, rekap les, laporan keuangan
 - Notifikasi (baca satu / baca semua)
 
 ## Struktur Proyek
@@ -69,11 +89,13 @@ src/
   config/env.ts          # konfigurasi environment
   infrastructure/
     prisma/              # PrismaService
-    redis/               # RedisService (cache + throttle, fallback memori)
+    redis/               # RedisService (cache + throttle + pub/sub, fallback memori)
     storage/             # StorageService (local / S3)
+    mailer/              # MailerService (SMTP / transport simulasi)
+    events/              # EventsService (registry SSE + Redis pub/sub)
   modules/
-    auth/ health/ shared/
-    wali/ tutor/ pengelola/
+    auth/ health/ shared/ events/
+    wali/ tutor/ pengelola/ publik/
 scripts/smoke.mjs        # smoke test end-to-end (server harus aktif)
 tests/                   # suite e2e berbasis node:test
 docs/API.md              # referensi endpoint
@@ -141,7 +163,9 @@ API tersedia di `http://localhost:4000` (tanpa prefix `/api/v1`). Health check: 
 
 ## Akun Demo
 
-Semua akun memakai password **`pintara123`**.
+Semua akun demo hasil seed memakai password **`pintara123`**. (Akun yang dibuat
+lewat API mendapat password sementara **acak** yang hanya dikirim ke email/WhatsApp
+pengguna dan wajib diganti lewat `POST /auth/ganti-password`.)
 
 | Peran | Username | Nama |
 | --- | --- | --- |
@@ -198,7 +222,7 @@ THROTTLE_LIMIT=300        # request per TTL per IP
 AUTH_THROTTLE_LIMIT=20    # request login per TTL per IP
 CACHE_TTL_SECONDS=60
 
-# Job pengingat otomatis (temuan #37b)
+# Job pengingat otomatis (temuan #37b) + ringkasan harian (temuan #53)
 REMINDERS_ENABLED=true    # false = matikan seluruh job
 REMINDERS_ON_START=true   # jalankan sekali saat server start
 
@@ -214,6 +238,24 @@ S3_ACCESS_KEY_ID=
 S3_SECRET_ACCESS_KEY=
 S3_FORCE_PATH_STYLE=true
 S3_PUBLIC_BASE_URL=
+
+# Email nyata (temuan #39). Kosong → transport simulasi + log `simulated`.
+SMTP_HOST=
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=
+SMTP_PASSWORD=
+SMTP_FROM="PINTARA <no-reply@pintara.id>"
+
+# Password sementara acak (temuan #36)
+TEMPORARY_PASSWORD_LENGTH=10
+
+# Tagihan & tarif (temuan #42)
+DEFAULT_PRICE_PER_SESSION=0  # Rp/sesi bila tabel tarif kosong
+BILLING_DUE_DAY=16           # tanggal jatuh tempo tagihan
+
+# SSE (temuan #51): interval ping detik
+SSE_PING_INTERVAL=25
 ```
 
 `CORS_ORIGIN` menerima beberapa origin dipisah koma. Default `.env.example`
@@ -260,7 +302,8 @@ otomatis pindah port bila `5173` terpakai (temuan #11).
 
 Kode status: `400` permintaan salah, `401` belum login/token tidak valid, `403` tidak punya akses, `404` data tidak ditemukan, `409` konflik (bentrok jadwal, duplikat, state tidak valid), `422` validasi, `429` rate limit, `500` error server.
 
-Semua endpoint selain `POST /auth/login` dan `GET /health` memerlukan header:
+Semua endpoint selain `POST /auth/login`, `POST /auth/lupa-password`,
+`POST /publik/konsultasi`, dan `GET /health` memerlukan header:
 
 ```
 Authorization: Bearer <token>
@@ -276,13 +319,20 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | --- | --- | --- |
 | GET | `/health` | Publik |
 | POST | `/auth/login` | Publik |
+| POST | `/auth/lupa-password` | Publik |
+| POST | `/publik/konsultasi` | Publik (throttled) |
 | GET | `/auth/me` | Semua login |
 | POST | `/auth/logout` | Semua login (stateless) |
+| POST | `/auth/ganti-password` | Semua login |
+| PUT/DELETE | `/auth/me/foto` | Semua login (multipart `file`) |
+| GET | `/events` | Semua login (SSE) |
 | GET | `/wali/dashboard` | wali |
 | GET | `/wali/profil`, `/wali/akun` | wali |
+| PUT | `/wali/akun` | wali |
 | GET | `/wali/pendaftaran/defaults`, `/wali/pendaftaran/terbaru`, `/wali/pendaftaran/:id` | wali |
-| POST | `/wali/pendaftaran` | wali |
+| POST | `/wali/pendaftaran`, `/wali/pendaftaran/:id/usulan-jadwal/{terima,tolak}` | wali |
 | GET | `/wali/jadwal`, `/wali/jadwal/:id`, `/wali/jadwal/rutin/:id` | wali |
+| POST | `/wali/jadwal/:routineId/berhenti` | wali |
 | POST | `/wali/pengajuan-jadwal` | wali |
 | GET | `/wali/pengajuan-jadwal/:id` | wali |
 | GET | `/wali/presensi`, `/wali/presensi/:id` | wali |
@@ -290,17 +340,24 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | GET | `/wali/riwayat-les` | wali |
 | GET | `/wali/tagihan`, `/wali/tagihan/:id` | wali |
 | POST | `/wali/tagihan/:id/bayar`, `/wali/tagihan/:id/pembayaran` | wali |
-| GET | `/wali/pembayaran`, `/wali/pembayaran/:trxId` | wali |
+| GET | `/wali/pembayaran`, `/wali/pembayaran/:trxId`, `/wali/pembayaran/:trxId/kuitansi` | wali |
 | GET | `/tutor/dashboard`, `/tutor/akun` | tutor |
+| PUT | `/tutor/akun`, `/tutor/ketersediaan` | tutor |
 | GET | `/tutor/presensi`, `/tutor/presensi/status`, `/tutor/presensi/:id` | tutor |
-| POST | `/tutor/presensi/:id` | tutor |
+| POST | `/tutor/presensi/:id`, `/tutor/presensi/:id/koreksi`, `/tutor/presensi/:id/klarifikasi` | tutor |
 | POST | `/tutor/dokumentasi` | tutor (multipart `file`) |
 | GET | `/tutor/riwayat` | tutor |
 | GET | `/tutor/jadwal`, `/tutor/jadwal/:id` | tutor |
 | POST | `/tutor/pengajuan-jadwal` | tutor |
+| GET | `/tutor/penawaran`, `/tutor/penawaran/:id` | tutor |
+| POST | `/tutor/penawaran/:id/terima`, `/tutor/penawaran/:id/tolak` | tutor |
+| GET | `/tutor/honor`, `/tutor/honor/:bulan` | tutor |
+| POST | `/tutor/honor/:bulan/konfirmasi` | tutor |
 | GET | `/pengelola/dashboard`, `/pengelola/lainnya` | pengelola |
 | GET | `/pengelola/pendaftaran`, `/pengelola/pendaftaran/:id` | pengelola |
-| POST | `/pengelola/pendaftaran/:id/verifikasi`, `/pengelola/pendaftaran/:id/tolak` | pengelola |
+| POST | `/pengelola/pendaftaran/:id/verifikasi`, `/pengelola/pendaftaran/:id/tolak`, `/pengelola/pendaftaran/:id/usulan-jadwal` | pengelola |
+| GET/PATCH | `/pengelola/konsultasi`, `/pengelola/konsultasi/:id` | pengelola |
+| POST | `/pengelola/konsultasi/:id/akun` | pengelola |
 | GET | `/pengelola/pencocokan`, `/pengelola/pencocokan/:id` | pengelola |
 | POST | `/pengelola/pencocokan/:id` | pengelola |
 | GET | `/pengelola/penawaran`, `/pengelola/penawaran/draf/:registrationId`, `/pengelola/penawaran/:id` | pengelola |
@@ -311,10 +368,15 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | GET | `/pengelola/presensi` | pengelola |
 | POST | `/pengelola/presensi/final` | pengelola |
 | GET/POST | `/pengelola/presensi/:id/keberatan` | pengelola |
+| GET | `/pengelola/koreksi-presensi` | pengelola |
+| POST | `/pengelola/koreksi-presensi/:id` | pengelola |
+| GET | `/pengelola/pengajuan-berhenti` | pengelola |
+| POST | `/pengelola/pengajuan-berhenti/:id` | pengelola |
 | GET | `/pengelola/honor`, `/pengelola/honor/:bulan/:tutorId` | pengelola |
 | POST | `/pengelola/honor/hitung`, `/pengelola/honor/:bulan/:tutorId/bayar` | pengelola |
 | GET/POST | `/pengelola/tutor` | pengelola (data master) |
 | GET/PUT | `/pengelola/tutor/:id` | pengelola |
+| PUT | `/pengelola/tutor/:id/foto` | pengelola (multipart `file`) |
 | PATCH | `/pengelola/tutor/:id/status` | pengelola (409 bila jadwal aktif) |
 | GET | `/pengelola/siswa`, `/pengelola/siswa/:id` | pengelola |
 | PATCH | `/pengelola/siswa/:id/status` | pengelola (409 bila jadwal aktif) |
@@ -325,10 +387,13 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | GET | `/pengelola/riwayat-les` | pengelola |
 | GET | `/pengelola/laporan-keuangan`, `/pengelola/tagihan`, `/pengelola/tagihan/:id` | pengelola |
 | POST | `/pengelola/laporan-keuangan/unduh`, `/pengelola/tagihan/:id/pembayaran` | pengelola |
+| GET/PUT | `/pengelola/tarif` | pengelola |
+| POST | `/pengelola/tagihan/terbitkan` | pengelola |
 | GET | `/pengelola/pengaturan-notifikasi`, `/pengelola/pengaturan-notifikasi/:id` | pengelola |
 | PUT | `/pengelola/pengaturan-notifikasi/:id` | pengelola (422 bila variabel tak dikenal) |
 | GET | `/pengelola/riwayat-notifikasi`, `/pengelola/riwayat-notifikasi/:id` | pengelola |
 | POST | `/pengelola/riwayat-notifikasi/:id/kirim-ulang`, `/pengelola/riwayat-notifikasi/kirim-ulang` | pengelola |
+| POST | `/pengelola/pengingat/jalankan` | pengelola |
 | GET | `/{wali,tutor,pengelola}/notifikasi` | peran masing-masing |
 | POST | `/{wali,tutor,pengelola}/notifikasi/:id/dibaca`, `/notifikasi/dibaca-semua` | peran masing-masing |
 | POST | `/{wali,tutor,pengelola}/notifikasi/:id/read`, `/notifikasi/read-all` | alias |
@@ -337,17 +402,20 @@ Detail payload, contoh `curl`, dan bentuk respons ada di [`docs/API.md`](docs/AP
 
 ## Aturan Penting
 
-- **Peran**: hanya `wali`, `tutor`, `pengelola` (lowercase). Tidak ada registrasi publik; akun dibuat lewat seed/operasional.
+- **Peran**: hanya `wali`, `tutor`, `pengelola` (lowercase). Tidak ada registrasi publik; akun dibuat lewat seed/operasional atau oleh pengelola. Satu-satunya endpoint publik non-auth adalah `POST /publik/konsultasi`.
 - **Jadwal & presensi**: jadwal rutin (`PairSession`) dimaterialisasi menjadi sesi les (`LessonSession`) untuk 8 minggu ke depan. Sesi lampau tidak dibuat ulang; sesi yang sudah memiliki presensi tidak dihapus saat jadwal diubah.
 - **Bentrok jadwal**: disimpan/ditolak jika tutor sudah mengajar pada hari dan jam yang beririsan (termasuk buffer 15 menit).
-- **Pembayaran**: disimulasikan. Metode `QRIS`, `Virtual Account BCA`, `GoPay`; status `berhasil`, `kedaluwarsa`, `gagal`. Nominal tidak boleh melebihi sisa tagihan. `simulateFailure: true` menghasilkan status `kedaluwarsa` (sesuai mock frontend dan layar "Pembayaran gagal").
-- **Honor**: dihitung dari sesi yang sudah difinalisasi pada bulan berjalan, memakai tarif tutor per mapel. Pembayaran honor mengurangi total belum dibayar.
+- **Pembayaran**: gateway masih disimulasikan (`QRIS`, `Virtual Account BCA`, `GoPay`; status `berhasil`, `kedaluwarsa`, `gagal`; `simulateFailure: true`). Pembayaran manual pengelola masuk sebagai `source: "pengelola"` dengan nomor `TRX-YYYYMMDD-NNNN`, dan kuitansi dapat diunduh wali.
+- **Honor**: dihitung dari sesi yang sudah difinalisasi pada bulan berjalan, memakai tarif tutor per mapel. Pembayaran honor bersifat cicilan (append-only). Tutor dapat melihat rincian dan mengonfirmasi honor sendiri.
+- **Tagihan bulanan**: `POST /pengelola/tagihan/terbitkan` (dan job tanggal 1) menghitung sesi terjadwal yang tidak batal × tarif jenjang; idempoten per siswa + periode.
 - **Data master**: tutor dan siswa tidak pernah dihapus, hanya dinonaktifkan. Penonaktifan ditolak `409 active_schedule` selama masih ada jadwal les aktif.
-- **Akun**: pembuatan akun/tutor dan reset password memakai password sementara (default `pintara123`) yang dikirim ke email. Password tidak pernah dikembalikan API; email/username duplikat → `409 duplicate_field`.
+- **Akun**: pembuatan akun/tutor dan reset password memakai password sementara **acak** (temuan #36) yang dikirim lewat email/WhatsApp. Password tidak pernah dikembalikan API; `mustChangePassword` sampai pengguna menggantinya. Email/username duplikat → `409 duplicate_field`.
+- **Foto profil**: `PUT /auth/me/foto` dan `PUT /pengelola/tutor/:id/foto` menerima JPG/PNG/WEBP ≤ 2 MB; `avatarUrl` ikut di semua respons terkait orang. Tanpa `sharp`, tidak ada crop server-side.
+- **Realtime**: `GET /events` mengirim `notification` dan `invalidate` lewat SSE. Tanpa Redis pengiriman terbatas pada proses yang melayani koneksi; dengan Redis semua instance ikut.
 - **Laporan**: `POST /pengelola/laporan-keuangan/unduh` menghasilkan berkas PDF (`pdfkit`) atau XLSX (`exceljs`) sungguhan yang disimpan lewat storage (lokal/S3).
 - **Pengaturan notifikasi**: template memakai variabel `{nama}`; variabel tak dikenal ditolak `422 VALIDATION_ERROR` dengan `details.variables`.
-- **Riwayat notifikasi**: log dicatat dari kejadian nyata dan dapat dikirim ulang; log dengan kontak tidak valid tetap gagal (`permanent`).
-- **Notifikasi**: setiap aksi penting (verifikasi, penawaran, jadwal, presensi, pembayaran) membuat notifikasi untuk peran terkait.
+- **Riwayat notifikasi**: log dicatat dari kejadian nyata. Email benar-benar dikirim lewat SMTP; WhatsApp masih `simulated` (belum ada penyedia). Log dengan kontak tidak valid tetap gagal (`permanent`, `409 resend_failed`).
+- **Notifikasi**: setiap aksi penting (verifikasi, penawaran, jadwal, presensi, pembayaran, honor, ulasan) membuat notifikasi untuk peran terkait. Ringkasan harian pengelola dibuat maksimal sekali per hari.
 - **Tanggal**: dikirim sebagai ISO-8601 UTC. Frontend menampilkan dalam zona Asia/Jakarta.
 - **Uang**: integer rupiah tanpa desimal.
 - **Password**: bcrypt (10 salt rounds), tidak pernah dikembalikan API.
