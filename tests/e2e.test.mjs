@@ -57,6 +57,24 @@ async function api(path, { token, method = 'GET', body, headers = {} } = {}) {
   return { status: response.status, json };
 }
 
+async function upload(path, { token, fields = {}, file } = {}) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) form.append(key, String(value));
+  if (file) form.append('proof', new Blob([file.body]), file.name);
+  const response = await fetch(`${BASE}${path}`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body: form,
+  });
+  let json = null;
+  try {
+    json = await response.json();
+  } catch {
+    json = null;
+  }
+  return { status: response.status, json };
+}
+
 async function login(identifier) {
   const { status, json } = await api('/auth/login', {
     method: 'POST',
@@ -858,6 +876,52 @@ describe('Pengelola', () => {
     });
     assert.equal(detail.status, 200);
     hasKeys(detail.json, ['tutorId', 'lines', 'sessions', 'total', 'month', 'status', 'sessionList']);
+  });
+
+  it('POST /pengelola/honor/:bulan/:tutorId/bayar menyimpan riwayat cicilan (#34)', async () => {
+    const month = jakartaMonth(new Date());
+    const recap = await api(`/pengelola/honor?bulan=${month}`, {
+      token: state.pengelola.token,
+    });
+    if (recap.json?.state !== 'dihitung') return;
+    const entry = recap.json.unpaidHonors?.[0];
+    if (!entry) return;
+
+    const before = await api(`/pengelola/honor/${month}/${entry.tutorId}`, {
+      token: state.pengelola.token,
+    });
+    assert.equal(before.status, 200);
+    const paidBefore = before.json.paidAmount ?? 0;
+    const remaining = before.json.total - paidBefore;
+    if (remaining < 2) return;
+    const first = Math.max(1, Math.floor(remaining / 2));
+    const second = remaining - first;
+
+    const pay = (amount, method, day) =>
+      upload(`/pengelola/honor/${month}/${entry.tutorId}/bayar`, {
+        token: state.pengelola.token,
+        fields: { method, paidAt: `2026-12-0${day}`, amount },
+        file: { name: 'bukti.jpg', body: 'fake-image' },
+      });
+
+    const one = await pay(paidBefore + first, 'transfer', 1);
+    assert.equal(one.status, 200, JSON.stringify(one.json));
+    assert.equal(one.json.paidAmount, paidBefore + first);
+    assert.equal(one.json.status, 'sebagian');
+    assert.equal(one.json.payments.length, 1);
+    hasKeys(one.json.payments[0], ['id', 'amount', 'method', 'paidAt', 'proof', 'recordedAt']);
+    assert.equal(one.json.payments[0].amount, first);
+    assert.equal(typeof one.json.payments[0].proof.url, 'string');
+    assert.equal(one.json.payment.amount, paidBefore + first);
+
+    const two = await pay(paidBefore + first + second, 'tunai', 2);
+    assert.equal(two.status, 200, JSON.stringify(two.json));
+    assert.equal(two.json.status, 'lunas');
+    assert.equal(two.json.payments.length, 2);
+    assert.equal(two.json.payments[0].amount, first);
+    assert.equal(two.json.payments[1].amount, second);
+    assert.equal(two.json.payments[1].method, 'tunai');
+    assert.equal(two.json.paidAmount, before.json.total);
   });
 
   it('GET /pengelola/pengajuan-jadwal/:id untuk pengajuan aktif', async () => {

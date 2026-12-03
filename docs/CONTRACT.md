@@ -356,7 +356,17 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
     lagi diterima di `ResendAllDto`. Pengiriman masih simulasi.
 26. **Tutor baru.** `email` wajib pada `POST/PUT /pengelola/tutor` karena
     password sementara dikirim ke email.
-27. **Notifikasi `kind`.** Nilai `kind` selalu salah satu daftar peran penerima
+27. **Pembayaran honor.** `HonorPayment` menjadi riwayat (banyak baris per
+    honor, temuan #34). `amount` pada `POST /pengelola/honor/:bulan/:tutorId/bayar`
+    tetap **kumulatif** seperti yang dikirim frontend sekarang; backend menyimpan
+    selisihnya sebagai cicilan baru. `payment` tetap berbentuk lama (kumulatif)
+    dan `payments[]` berisi riwayatnya, jadi frontend bisa pindah tanpa
+    perubahan mendadak. Bukti kini menyertakan `url`.
+28. **Keberatan ditinjau ulang (#32b).** Kode `already_filled` sengaja
+    dipertahankan karena frontend memakainya untuk menampilkan "Keberatan sudah
+    ditinjau". `GET /pengelola/presensi/:id/keberatan` membalas `404` bila sesi
+    tidak berstatus `keberatan`.
+29. **Notifikasi `kind`.** Nilai `kind` selalu salah satu daftar peran penerima
     (wali, tutor, pengelola); jenis di luar itu tampil dengan ikon lonceng.
     Seed sudah disesuaikan.
 

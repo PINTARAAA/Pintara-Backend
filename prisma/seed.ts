@@ -415,17 +415,28 @@ async function main() {
     const line = await prisma.honorLine.create({
       data: { recapId: recap.id, ...honor },
     });
-    await prisma.honorPayment.create({
-      data: {
-        honorLineId: line.id,
-        amount: honor.total,
-        method: honor.method,
-        paidAt: addDays(lastMonthStart, 24),
-        proofName: `bukti_honor_${honor.shortName.split(' ')[1].toLowerCase()}.jpg`,
-        proofSize: 640000,
-        recordedAt: addDays(lastMonthStart, 24),
-      },
-    });
+    // Temuan #34: satu baris per pembayaran. Dimas mencicil dua kali agar layar
+    // riwayat pembayaran punya contoh nyata.
+    const installments =
+      honor.tutorId === 'tt-dimas'
+        ? [
+            { amount: 1500000, day: 18, method: 'transfer' },
+            { amount: honor.total - 1500000, day: 24, method: honor.method },
+          ]
+        : [{ amount: honor.total, day: 24, method: honor.method }];
+    for (const [index, installment] of installments.entries()) {
+      await prisma.honorPayment.create({
+        data: {
+          honorLineId: line.id,
+          amount: installment.amount,
+          method: installment.method,
+          paidAt: addDays(lastMonthStart, installment.day),
+          proofName: `bukti_honor_${honor.shortName.split(' ')[1].toLowerCase()}_${index + 1}.jpg`,
+          proofSize: 640000,
+          recordedAt: addDays(lastMonthStart, installment.day),
+        },
+      });
+    }
   }
 
   const notificationSettings = [

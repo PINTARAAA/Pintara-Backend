@@ -68,7 +68,7 @@ export class ReportsService {
 
     const recap = await this.prisma.honorRecap.findUnique({
       where: { month: monthKey(active) },
-      include: { lines: { include: { payment: true } } },
+      include: { lines: { include: { payments: true } } },
     });
 
     const billRows = bills.map((bill) => {
@@ -99,7 +99,10 @@ export class ReportsService {
       sessions: line.sessions,
       total: line.total,
       method: line.method,
-      paid: line.payment?.amount ?? 0,
+      paid: (line.payments ?? []).reduce(
+        (sum: number, payment: any) => sum + payment.amount,
+        0,
+      ),
     }));
 
     const billsTotal = billRows.reduce((sum, row) => sum + row.total, 0);

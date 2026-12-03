@@ -393,7 +393,7 @@ model HonorLine {
 
   recap   HonorRecap    @relation(fields: [recapId], references: [id], onDelete: Cascade)
   tutor   TutorProfile  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
-  payment HonorPayment?
+  payments HonorPayment[]
 
   @@index([recapId])
   @@index([tutorId])
@@ -401,7 +401,9 @@ model HonorLine {
 
 model HonorPayment {
   id          String   @id @default(cuid())
-  honorLineId String   @unique
+  // Temuan #34: satu baris per pembayaran (riwayat cicilan), bukan satu baris
+  // yang ditimpa. Diisi juga proofFileId agar bukti bisa dibuka lagi.
+  honorLineId String
   amount      Int
   method      String // tunai | transfer
   paidAt      DateTime

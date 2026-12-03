@@ -1589,32 +1589,71 @@ honor dari sesi yang sudah difinalisasi. Tanpa `bulan`, memakai bulan berjalan.
 
 `status`: `belum_bayar` | `sebagian` | `lunas`.
 
+`GET /pengelola/honor/:bulan/:tutorId` dan item rekap honor membawa
+`paidAmount`, `lastPaidAt`, dan `payments[]` (seluruh cicilan, terlama dulu):
+
+```json
+{
+  "total": 3060000,
+  "status": "lunas",
+  "paidAmount": 3060000,
+  "lastPaidAt": "2026-11-24T17:00:00.000Z",
+  "payments": [
+    {
+      "id": "cmwx…",
+      "amount": 1500000,
+      "method": "transfer",
+      "paidAt": "2026-11-18T17:00:00.000Z",
+      "proof": {
+        "name": "bukti_1.jpg",
+        "size": 640000,
+        "url": "/uploads/…jpg"
+      },
+      "recordedAt": "2026-11-18T17:00:00.000Z"
+    }
+  ],
+  "payment": { "amount": 3060000, "method": "tunai", "paidAt": "…", "proof": { "…" }, "recordedAt": "…" }
+}
+```
+
+`payment` tetap dikirim dengan bentuk lama (**kumulatif**) agar layar yang sudah
+ada tidak perlu berubah; `payments[]` adalah riwayat cicilan sebenarnya
+(temuan #34). Bukti kini punya `url` sehingga bisa dibuka kembali.
+
 `POST /pengelola/honor/:bulan/:tutorId/bayar` — `multipart/form-data`:
 
 | Field | Wajib | Keterangan |
 | --- | --- | --- |
 | `method` | ya | mis. `transfer` |
 | `paidAt` | ya | tanggal `YYYY-MM-DD` |
-| `amount` | ya | nominal (integer rupiah) |
+| `amount` | ya | **total kumulatif** yang sudah dibayar (sudah dibayar + pembayaran baru), sama seperti frontend saat ini |
 | `proof` | tidak | berkas bukti transfer |
 
 **200**:
 
 ```json
 {
-  "status": "lunas",
+  "status": "sebagian",
   "month": "2026-11",
+  "paidAmount": 1500000,
   "payment": {
-    "amount": 420000,
+    "amount": 1500000,
     "method": "transfer",
     "paidAt": "2026-11-26T00:00:00.000Z",
-    "proof": { "name": "bukti.pdf", "size": 10 },
+    "proof": { "name": "bukti.pdf", "size": 10, "url": "/uploads/…pdf" },
     "recordedAt": "2026-11-26T08:06:53.859Z"
-  }
+  },
+  "payments": [ /* seluruh cicilan */ ]
 }
 ```
 
-`status` menjadi `sebagian` bila nominal < total honor.
+Yang disimpan sebagai baris baru adalah selisih `amount` terhadap total yang
+sudah dibayar, sehingga cicilan sebelumnya tidak tertimpa. `amount` ≤ total
+terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
+`sebagian` bila total terbayar < total honor.
+
+`POST /pengelola/honor/hitung` membuat ulang baris honor bulan itu tetapi
+**memindahkan seluruh riwayat pembayaran**, bukan hanya yang terakhir.
 
 ### 5.9 Notifikasi (pengelola)
 

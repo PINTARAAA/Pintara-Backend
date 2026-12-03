@@ -1230,6 +1230,8 @@ export class PengelolaService {
     });
     if (!session) throw ApiException.notFound('Sesi tidak ditemukan');
     if (!session.attendance || session.attendance.validation !== 'keberatan') {
+      // Temuan #32b: kode tetap `already_filled` (bukan `already_reviewed`)
+      // karena frontend memakainya untuk menampilkan "Keberatan sudah ditinjau".
       throw ApiException.conflict(
         'already_filled',
         'Keberatan sudah ditinjau',
@@ -1270,7 +1272,7 @@ export class PengelolaService {
         lines: {
           include: {
             tutor: { include: { user: true } },
-            payment: true,
+            payments: { orderBy: { paidAt: 'asc' }, include: { proofFile: true } },
           },
         },
       },
@@ -1307,24 +1309,21 @@ export class PengelolaService {
       sessions: honors.reduce((sum, honor) => sum + honor.sessions, 0),
       paid: {
         amount: paid.reduce(
-          (sum, honor) =>
-            sum + Math.min(honor.payment?.amount ?? 0, honor.total),
+          (sum, honor) => sum + Math.min(honor.paidAmount, honor.total),
           0,
         ),
         tutors: paid.length,
       },
       unpaid: {
         amount: unpaid.reduce(
-          (sum, honor) => sum + honor.total - (honor.payment?.amount ?? 0),
+          (sum, honor) => sum + honor.total - honor.paidAmount,
           0,
         ),
         tutors: unpaid.length,
       },
       unpaidHonors: unpaid.sort((a, b) => b.total - a.total),
       paidHonors: paid.sort(
-        (a, b) =>
-          (b.payment?.paidAt.getTime() ?? 0) -
-          (a.payment?.paidAt.getTime() ?? 0),
+        (a, b) => (b.lastPaidAt?.getTime() ?? 0) - (a.lastPaidAt?.getTime() ?? 0),
       ),
       skipped: recap.skipped,
     };
@@ -1336,10 +1335,10 @@ export class PengelolaService {
     const finals = await this.finalLessons(active);
     const existing = await this.prisma.honorRecap.findUnique({
       where: { month: monthKey(active) },
-      include: { lines: { include: { payment: true } } },
+      include: { lines: { include: { payments: { include: { proofFile: true } } } } },
     });
     const oldPayments = new Map(
-      (existing?.lines ?? []).map((line) => [line.tutorId, line.payment]),
+      (existing?.lines ?? []).map((line) => [line.tutorId, line.payments ?? []]),
     );
     const grouped = new Map<
       string,
@@ -1396,8 +1395,10 @@ export class PengelolaService {
           methodNote: honor.methodNote,
         },
       });
-      const payment = oldPayments.get(honor.tutorId);
-      if (payment) {
+      // Temuan #34: seluruh riwayat pembayaran lama ikut dipindahkan ke baris
+      // honor yang baru, bukan hanya pembayaran terakhir.
+      const history = oldPayments.get(honor.tutorId) ?? [];
+      for (const payment of history) {
         await this.prisma.honorPayment.create({
           data: {
             honorLineId: created.id,
@@ -1455,7 +1456,7 @@ export class PengelolaService {
       where: { tutorId, recap: { month: monthKey(active) } },
       include: {
         tutor: { include: { user: true } },
-        payment: true,
+        payments: { orderBy: { paidAt: 'asc' }, include: { proofFile: true } },
         recap: true,
       },
     });
@@ -1497,22 +1498,28 @@ export class PengelolaService {
       where: { tutorId, recap: { month: monthKey(active) } },
     });
     if (!line) throw ApiException.notFound('Rincian honor tidak ditemukan');
+    // Temuan #34: frontend masih mengirim `amount` kumulatif (sudah dibayar +
+    // pembayaran baru), jadi yang disimpan sebagai baris baru adalah
+    // selisihnya. Cicilan sebelumnya tetap tersimpan, dan frontend tidak perlu
+    // berubah. Bila kelak FE mengirim nominal per pembayaran, nilainya sama
+    // saat pembayaran pertama dan tetap benar untuk cicilan berikutnya hanya
+    // bila FE mengirim kumulatif — lihat catatan di docs/API.md.
+    const paid = await paidAmountOfLine(this.prisma, line.id);
+    const remaining = Math.max(0, line.total - paid);
+    const delta = dto.amount - paid;
+    if (delta <= 0 || delta > remaining) {
+      throw ApiException.badRequest('Nominal pembayaran tidak valid.');
+    }
     const saved = file ? await this.storage.save(file, userId) : null;
-    await this.prisma.honorPayment.upsert({
-      where: { honorLineId: line.id },
-      create: {
+    await this.prisma.honorPayment.create({
+      data: {
         honorLineId: line.id,
-        amount: dto.amount,
+        amount: delta,
         method: dto.method,
         paidAt: new Date(dto.paidAt),
+        proofFileId: saved?.id ?? null,
         proofName: saved?.name,
         proofSize: saved?.size,
-      },
-      update: {
-        amount: dto.amount,
-        method: dto.method,
-        paidAt: new Date(dto.paidAt),
-        ...(saved ? { proofName: saved.name, proofSize: saved.size } : {}),
       },
     });
     return this.honorDetail(monthParam, tutorId);
@@ -2097,7 +2104,7 @@ export class PengelolaService {
     const billsTotal = bills.reduce((sum, bill) => sum + billTotal(bill), 0);
     const recap = await this.prisma.honorRecap.findUnique({
       where: { month: monthKey(active) },
-      include: { lines: { include: { payment: true } } },
+      include: { lines: { include: { payments: { include: { proofFile: true } } } } },
     });
 
     let honor: {
@@ -2117,12 +2124,10 @@ export class PengelolaService {
       };
       honorPaid = {
         amount: lines.reduce(
-          (sum, line) => sum + Math.min(line.payment?.amount ?? 0, line.total),
+          (sum, line) => sum + Math.min(paidAmountOf(line), line.total),
           0,
         ),
-        tutors: lines.filter(
-          (line) => line.payment && line.payment.amount >= line.total,
-        ).length,
+        tutors: lines.filter((line) => paidAmountOf(line) >= line.total).length,
       };
     } else {
       const finals = await this.finalLessons(active);
@@ -2914,6 +2919,14 @@ function draftFromPair(pair: any) {
 }
 
 function serializeHonorLine(line: any) {
+  const payments = (line.payments ?? []).map(serializeHonorPayment);
+  const paidAmount = payments.reduce(
+    (sum, payment) => sum + payment.amount,
+    0,
+  );
+  // `payment` tetap dikirim dengan bentuk lama (kumulatif) agar layar yang
+  // sudah ada tidak perlu berubah; `payments` menyimpan seluruh riwayat.
+  const last = payments[payments.length - 1];
   return {
     tutorId: line.tutorId,
     name: line.name,
@@ -2923,30 +2936,61 @@ function serializeHonorLine(line: any) {
     total: line.total,
     method: line.method,
     methodNote: line.methodNote ?? undefined,
-    ...(line.payment
+    paidAmount,
+    lastPaidAt: last?.paidAt,
+    ...(last
       ? {
           payment: {
-            amount: line.payment.amount,
-            method: line.payment.method,
-            paidAt: line.payment.paidAt,
-            proof: {
-              name: line.payment.proofName ?? '',
-              size: line.payment.proofSize ?? 0,
-            },
-            recordedAt: line.payment.recordedAt,
+            amount: paidAmount,
+            method: last.method,
+            paidAt: last.paidAt,
+            proof: last.proof,
+            recordedAt: last.recordedAt,
           },
+          payments,
         }
       : {}),
   };
 }
 
+function serializeHonorPayment(payment: any) {
+  return {
+    id: payment.id,
+    amount: payment.amount,
+    method: payment.method,
+    paidAt: payment.paidAt,
+    proof: {
+      name: payment.proofName ?? '',
+      size: payment.proofSize ?? 0,
+      ...(payment.proofFile?.url ? { url: payment.proofFile.url } : {}),
+    },
+    recordedAt: payment.recordedAt,
+  };
+}
+
+async function paidAmountOfLine(prisma: PrismaService, honorLineId: string) {
+  const history = await prisma.honorPayment.findMany({
+    where: { honorLineId },
+    select: { amount: true },
+  });
+  return history.reduce((sum, payment) => sum + payment.amount, 0);
+}
+
+function paidAmountOf(line: any) {
+  return (line.payments ?? []).reduce(
+    (sum: number, payment: any) => sum + payment.amount,
+    0,
+  );
+}
+
 function honorStatus(line: any) {
-  if (!line.payment) return 'belum_bayar';
-  return line.payment.amount >= line.total ? 'lunas' : 'sebagian';
+  const paid = paidAmountOf(line);
+  if (!paid) return 'belum_bayar';
+  return paid >= line.total ? 'lunas' : 'sebagian';
 }
 
 function isPaid(honor: any) {
-  return !!honor.payment && honor.payment.amount >= honor.total;
+  return honor.paidAmount >= honor.total;
 }
 
 function toSchedule(session: any) {
