@@ -1,9 +1,11 @@
+
 name: Deploy Backend
 
 on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 concurrency:
   group: pintara-backend-production
@@ -25,10 +27,13 @@ jobs:
           script: |
             set -e
 
+            export HOME=/home/ubuntu
             export NVM_DIR="$HOME/.nvm"
+
             [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
-            export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
-            export HOME="/home/ubuntu"
+
+            export PATH="/home/ubuntu/.bun/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
+            export NODE_ENV=production
 
             cd /home/ubuntu/pintara/Pintara-Backend
 
@@ -37,40 +42,29 @@ jobs:
             npm --version
             pm2 --version
 
-            echo "=== Pulling changes ==="
+            echo "=== Pulling latest code ==="
             git pull origin main
 
             echo "=== Installing dependencies ==="
-            npm ci
+            npm config set registry https://registry.npmjs.org/
+            npm ci --include=dev
 
-            echo "=== Building ==="
+            echo "=== Loading environment ==="
+            set -a
+            . ./.env
+            set +a
+
+            echo "=== Building application ==="
             npm run build
 
-            echo "=== Loading env ==="
-            set -a
-            if [ -f .env ]; then . ./.env; fi
-            set +a
-            export NODE_ENV=production
-
-            echo "=== Stopping services ==="
-            pm2 stop pintara-api || true
-
-            echo "=== Running migrations ==="
-            set +e
+            echo "=== Running Prisma migrations ==="
             npx prisma migrate deploy
-            migrate_status=$?
-            set -e
 
-            if [ "$migrate_status" -ne 0 ]; then
-              echo "ERROR: database migration failed; restarting services" >&2
-              pm2 startOrReload ecosystem.config.cjs --update-env || true
-              exit "$migrate_status"
-            fi
-
-            echo "=== Starting PM2 ==="
+            echo "=== Reloading PM2 ==="
             pm2 startOrReload ecosystem.config.cjs --update-env
 
             echo "=== Saving PM2 ==="
             pm2 save
 
             echo "=== Deployment completed! ==="
+            pm2 status
