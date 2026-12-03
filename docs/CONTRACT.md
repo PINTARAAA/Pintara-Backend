@@ -440,3 +440,55 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
 - Status memakai string huruf kecil Bahasa Indonesia agar cocok dengan
   `StatusOf<...>` di frontend.
 - Tidak ada pembungkus `data`; error memakai `{ error: { code, message } }`.
+## Lampiran · Status 40 Temuan
+
+Ringkasan tindak lanjut laporan integrasi frontend. Nomor mengikuti
+`Pintara-Frontend/.docs/api-docs.md` §3–§4.
+
+| # | Status | Ringkasan |
+| --- | --- | --- |
+| 1 | selesai | `GET /wali/pendaftaran` (daftar pendaftaran berjalan) |
+| 2 | alias | `GET /wali/profil` dipertahankan, ditandai deprecated |
+| 3 | alias | Path ganda dipertahankan, yang non-kanonik deprecated |
+| 4 | sengaja | `UPPER_CASE` + `snake_case` dipertahankan (frontend memetakan dari status) |
+| 5 | selesai | `details` didokumentasikan per kode |
+| 6 | selesai | Pesan validasi bahasa Indonesia, `field` tetap nama DTO |
+| 7 | selesai | `403 account_inactive` dari `JwtStrategy` |
+| 8 | selesai | `email` wajib saat membuat/mengubah tutor |
+| 9 | sengaja | Pencabutan token tidak diterapkan (didokumentasikan) |
+| 10 | selesai | `POSTGRES_PORT`/`REDIS_PORT` di `docker-compose.yml` |
+| 11 | selesai | `CORS_ORIGIN` default `5173,5174` |
+| 12 | selesai | `prisma.config.ts` (siap Prisma 7) |
+| 13 | selesai | Throttler `auth` hanya untuk `POST /auth/login` |
+| 14 | selesai | Nomor pendaftaran berurutan + retry `P2002` |
+| 15 | selesai | `GET /wali/pendaftaran/:id` tak dikenal → `404` |
+| 16 | selesai | Urut `verifiedAt`/`rejectedAt` desc |
+| 17 | selesai | Sapaan dari data tersimpan, bukan tebakan nama |
+| 18 | selesai | `PUT /pengelola/pendaftaran/:id` sebelum verifikasi |
+| 19 | selesai | Skor kandidat menandai slot yang sudah terisi |
+| 20 | selesai | `DELETE /pengelola/pencocokan/:id` + `declinedTutorIds` |
+| 21 | selesai | Penawaran ganda ditolak `409 already_sent` |
+| 22 | selesai | Tinjau pengajuan memeriksa bentrok lintas pasangan |
+| 23 | selesai | Detail sesi tutor: `routineId`, kelas, alamat |
+| 24 | selesai | `pendingRequest.tutor` terisi |
+| 25 | selesai | `routineId` = `PairSession`; `sessionId`/`routineId` diterima |
+| 26 | selesai | `months` ≤ bulan berjalan; `students: string[]` |
+| 27 | selesai | Berkas dokumentasi tertaut (`attachmentId` + `url`) |
+| 28 | selesai | Aksi wali memeriksa status presensi |
+| 29 | selesai | Detail sesi tanpa presensi → `404` |
+| 30 | selesai | `cancelReason` selalu ada saat `held = false` |
+| 31 | selesai | Item keberatan membawa nama tutor |
+| 32 | selesai | (a) `404`; (b) `already_filled` dipertahankan; (c) tinjauan lama dikosongkan |
+| 33 | selesai | `TRX-YYYYMMDD-NNNN` + `externalId @unique` |
+| 34 | selesai | `HonorPayment` append-only, `payments[]` + `paidAmount` |
+| 35 | selesai | Bukti multipart, nominal invalid `400`, `createdAt` = `paidAt` |
+| 36 | sebagian | (b) `lessons` pasangan aktif + `activeSchedules`; (a) undangan tidak dikirim (tanpa mailer) |
+| 37 | selesai | (a) `kind` sesuai peran; (b) job pengingat otomatis; (c) didokumentasikan |
+| 38 | selesai | Tandai dibaca ID asing → `404` |
+| 39 | sebagian | (a) `timing` divalidasi; (c) periode `resentAt ?? sentAt`; (b) kirim ulang masih simulasi |
+| 40 | selesai | `routineId`, sesi tidak dobel, atribut tugas, dashboard pasangan aktif |
+
+**Perubahan kontrak yang perlu diketahui frontend** (semua aditif kecuali yang
+disebut): #1 butuh ganti `queryFn`, #15 dan #29 kini `404` (FE sudah
+menanganinya), #35 nominal invalid `400` (bukan `422`) dan `createdAt` =
+tanggal bayar, #38 `404` saat menandai notifikasi asing.
