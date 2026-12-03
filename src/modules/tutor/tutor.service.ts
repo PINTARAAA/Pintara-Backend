@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AccessService } from '../shared/access.service';
 import { NotificationsService } from '../shared/notifications.service';
+import { OffersService, DeclineInput } from '../shared/offers.service';
+import { HonorService } from '../shared/honor.service';
 import { SettingsService } from '../shared/settings.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import {
@@ -11,6 +13,7 @@ import {
 import { ApiException } from '../../common/errors';
 import {
   addDays,
+  DAY_NAMES,
   dayName,
   findRoutine,
   initials,
@@ -21,7 +24,13 @@ import {
   startOfDay,
   timeToMinutes,
 } from '../../common/utils';
-import { AttendanceDto, TutorChangeDto, TutorReviewDto } from './tutor.dto';
+import {
+  AttendanceDto,
+  ClarificationDto,
+  CorrectionDto,
+  TutorChangeDto,
+  TutorReviewDto,
+} from './tutor.dto';
 
 @Injectable()
 export class TutorService {
@@ -31,11 +40,18 @@ export class TutorService {
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
     private readonly storage: StorageService,
+    private readonly offers: OffersService,
+    private readonly honor: HonorService,
   ) {}
 
   private lessonInclude = {
     // Temuan #27: sertakan berkas dokumentasi agar url-nya bisa dibuka.
-    attendance: { include: { attachment: true } },
+    attendance: {
+      include: {
+        attachment: true,
+        correction: true,
+      },
+    },
     pair: {
       include: {
         student: { include: { parent: true } },
@@ -118,6 +134,9 @@ export class TutorService {
         to: '/tutor/presensi',
       });
     }
+    // Temuan #41: penawaran yang belum dijawab tampil di Beranda tutor.
+    const offerTask = await this.offers.dashboardTask(tutor.id);
+    if (offerTask) tasks.push(offerTask);
 
     const student = next?.pair.student;
     return {
@@ -136,6 +155,10 @@ export class TutorService {
               name: student?.name ?? '',
               initials: initials(student?.name ?? ''),
               grade: `Kelas ${student?.grade ?? ''}`,
+              // Temuan #52: foto wali tampil di Beranda tutor bila ada.
+              ...(student?.parent?.avatarUrl
+                ? { avatarUrl: student.parent.avatarUrl }
+                : {}),
             },
             address: student?.address ?? '',
           }
@@ -163,6 +186,17 @@ export class TutorService {
       initials: tutor.initials || initials(tutor.user.name),
       role: 'Tutor',
       email: tutor.user.email ?? '',
+      // Temuan #48/#52: kontak dan foto bisa diubah sendiri.
+      whatsapp: tutor.user.whatsapp ?? '',
+      username: tutor.user.username ?? '',
+      avatarUrl: tutor.user.avatarUrl ?? null,
+      availability: {
+        days: tutor.days,
+        availableFrom: tutor.availableFrom,
+        availableUntil: tutor.availableUntil,
+        subjects: tutor.subjects,
+        levels: tutor.levels,
+      },
       teaching: {
         subjects: tutor.subjects,
         levels: tutor.levels.join('–'),
@@ -410,6 +444,118 @@ export class TutorService {
     });
   }
 
+  // =====================================================================
+  // Koreksi presensi (temuan #46) & klarifikasi keberatan (temuan #47)
+  // =====================================================================
+
+  async submitCorrection(userId: string, id: string, dto: CorrectionDto) {
+    const tutor = await this.access.tutorProfile(userId);
+    const session = await this.prisma.lessonSession.findUnique({
+      where: { id },
+      include: {
+        attendance: { include: { correction: true } },
+        pair: true,
+      },
+    });
+    if (!session || session.pair.tutorId !== tutor.id) {
+      throw ApiException.notFound('Sesi tidak ditemukan');
+    }
+    const record = session.attendance;
+    if (!record) {
+      throw ApiException.conflict(
+        'not_filled',
+        'Presensi sesi ini belum diisi.',
+      );
+    }
+    if (record.finalizedAt) {
+      throw ApiException.conflict(
+        'already_finalized',
+        'Presensi sudah final dan tidak dapat dikoreksi.',
+      );
+    }
+    if (record.correction?.status === 'menunggu') {
+      throw ApiException.conflict(
+        'correction_pending',
+        'Masih ada pengajuan koreksi yang menunggu keputusan.',
+      );
+    }
+    const changes = filterCorrectionChanges(dto.changes ?? {});
+    if (!Object.keys(changes).length) {
+      throw ApiException.unprocessable('Tidak ada perubahan yang diajukan', [
+        { field: 'changes', message: 'Isi minimal satu field presensi' },
+      ]);
+    }
+    const correction = await this.prisma.attendanceCorrection.create({
+      data: {
+        sessionId: session.id,
+        tutorId: tutor.id,
+        changes,
+        reason: dto.reason.trim(),
+      },
+    });
+    // Temuan #46: tautkan pengajuan terbaru ke presensi agar status
+    // `menunggu` tampil di serialisasi dan duplikat bisa dicegah.
+    await this.prisma.attendanceRecord.update({
+      where: { id: record.id },
+      data: { correctionId: correction.id },
+    });
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'presensi',
+      title: 'Pengajuan koreksi presensi',
+      body: `${session.subject} · ${dto.reason.trim()}`,
+      to: `/pengelola/koreksi-presensi/${correction.id}`,
+    });
+    return this.session(userId, id);
+  }
+
+  async submitClarification(
+    userId: string,
+    id: string,
+    dto: ClarificationDto,
+  ) {
+    const tutor = await this.access.tutorProfile(userId);
+    const session = await this.prisma.lessonSession.findUnique({
+      where: { id },
+      include: { attendance: true, pair: true },
+    });
+    if (!session || session.pair.tutorId !== tutor.id) {
+      throw ApiException.notFound('Sesi tidak ditemukan');
+    }
+    const record = session.attendance;
+    if (!record || record.validation !== 'keberatan') {
+      throw ApiException.conflict(
+        'not_objected',
+        'Sesi ini tidak sedang dalam keberatan wali.',
+      );
+    }
+    if (record.objectionCorrected !== null && record.objectionCorrected !== undefined) {
+      throw ApiException.conflict(
+        'already_processed',
+        'Keberatan sudah diputuskan pengelola.',
+      );
+    }
+    if (record.clarificationAt) {
+      throw ApiException.conflict(
+        'already_filled',
+        'Klarifikasi untuk sesi ini sudah dikirim.',
+      );
+    }
+    await this.prisma.attendanceRecord.update({
+      where: { id: record.id },
+      data: {
+        clarificationMessage: dto.message.trim(),
+        clarificationAt: new Date(),
+      },
+    });
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'keberatan',
+      title: 'Klarifikasi tutor atas keberatan',
+      body: `${session.subject} · ${dto.message.trim().slice(0, 80)}`,
+      to: `/pengelola/presensi/keberatan/${session.id}`,
+    });
+    return this.session(userId, id);
+  }
+
   async uploadDocumentation(userId: string, file: Express.Multer.File) {
     const saved = await this.storage.save(file, userId);
     return { name: saved.name, size: saved.size, url: saved.url };
@@ -554,6 +700,185 @@ export class TutorService {
     return serializeChangeRequest(request);
   }
 
+  // =====================================================================
+  // Penawaran (temuan #41)
+  // =====================================================================
+
+  async offerList(userId: string) {
+    const tutor = await this.access.tutorProfile(userId);
+    return this.offers.tutorOffers(tutor.id);
+  }
+
+  async offerDetail(userId: string, id: string) {
+    const tutor = await this.access.tutorProfile(userId);
+    return this.offers.tutorOffer(tutor.id, id);
+  }
+
+  async acceptOffer(userId: string, id: string) {
+    const tutor = await this.access.tutorProfile(userId);
+    await this.offers.teacherOwned(tutor.id, id);
+    return this.offers.accept(id, 'tutor');
+  }
+
+  async declineOffer(userId: string, id: string, dto: DeclineInput) {
+    const tutor = await this.access.tutorProfile(userId);
+    await this.offers.teacherOwned(tutor.id, id);
+    return this.offers.decline(id, 'tutor', dto);
+  }
+
+  // =====================================================================
+  // Data diri tutor (temuan #48)
+  // =====================================================================
+
+  /** Perbarui kontak tutor; email harus tetap unik untuk login & kredensial. */
+  async updateAccount(
+    userId: string,
+    dto: { whatsapp?: string; email?: string },
+  ) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw ApiException.unauthorized('Akun tidak ditemukan');
+    const email = dto.email?.trim().toLowerCase();
+    if (email && email !== user.email) {
+      const taken = await this.prisma.user.findUnique({ where: { email } });
+      if (taken) {
+        throw ApiException.conflict(
+          'duplicate_field',
+          'Email sudah dipakai akun lain.',
+          { field: 'email' },
+        );
+      }
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(dto.whatsapp !== undefined
+          ? { whatsapp: dto.whatsapp.trim() || null }
+          : {}),
+        ...(email ? { email } : {}),
+      },
+    });
+    return this.account(userId);
+  }
+
+  /**
+   * Temuan #48: perbarui ketersediaan mengajar.
+   *
+   * Ketersediaan baru tidak boleh membuat jadwal aktif yang sudah ada jadi
+   * tidak bisa diajar lagi (`409 active_schedule` + daftar jadwal bentrok),
+   * karena data ini dipakai pencocokan tutor.
+   */
+  async updateAvailability(
+    userId: string,
+    dto: {
+      days?: string[];
+      availableFrom?: string;
+      availableUntil?: string;
+      subjects?: string[];
+      levels?: string[];
+    },
+  ) {
+    const tutor = await this.access.tutorProfile(userId);
+    const days = dto.days
+      ? dto.days.map((day) => day.trim()).filter(Boolean)
+      : tutor.days;
+    const from = dto.availableFrom?.trim() || tutor.availableFrom;
+    const until = dto.availableUntil?.trim() || tutor.availableUntil;
+
+    const unknown = days.filter((day) => !DAY_NAMES.includes(day as any));
+    if (unknown.length) {
+      throw ApiException.unprocessable('Hari ketersediaan tidak dikenal', [
+        { field: 'days', message: `Hari tidak dikenal: ${unknown.join(', ')}` },
+      ]);
+    }
+    const start = timeToMinutes(from);
+    const end = timeToMinutes(until);
+    if (Number.isNaN(start) || Number.isNaN(end)) {
+      throw ApiException.unprocessable('Jam ketersediaan tidak valid', [
+        { field: 'availableFrom', message: 'Gunakan format HH.MM' },
+      ]);
+    }
+    if (end <= start) {
+      throw ApiException.unprocessable(
+        'Jam selesai harus setelah jam mulai',
+        [
+          {
+            field: 'availableUntil',
+            message: 'Jam selesai harus setelah jam mulai',
+          },
+        ],
+      );
+    }
+
+    const schedules = await this.prisma.pairSession.findMany({
+      where: { pair: { tutorId: tutor.id, status: 'aktif' } },
+      include: { pair: { include: { student: true } } },
+    });
+    const conflicts = schedules.filter(
+      (session) =>
+        !days.includes(session.day) ||
+        timeToMinutes(session.startTime) < start ||
+        timeToMinutes(session.endTime) > end,
+    );
+    if (conflicts.length) {
+      throw ApiException.conflict(
+        'active_schedule',
+        'Ketersediaan baru bentrok dengan jadwal les aktif.',
+        {
+          schedules: conflicts.map((session) => ({
+            id: session.id,
+            day: session.day,
+            startTime: session.startTime,
+            endTime: session.endTime,
+            subject: session.subject,
+            studentName: session.pair?.student?.name ?? '',
+          })),
+        },
+      );
+    }
+
+    await this.prisma.tutorProfile.update({
+      where: { id: tutor.id },
+      data: {
+        days,
+        availableFrom: from,
+        availableUntil: until,
+        ...(dto.subjects ? { subjects: dto.subjects } : {}),
+        ...(dto.levels ? { levels: dto.levels } : {}),
+        ...(dto.availableFrom || dto.availableUntil ? {} : {}),
+      },
+    });
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'akun',
+      title: 'Ketersediaan tutor diperbarui',
+      body: `${displayName(tutor.user.name)} · ${days.join(', ')} ${from}–${until}`,
+      to: `/pengelola/tutor/${tutor.id}`,
+    });
+    return this.account(userId);
+  }
+
+  // =====================================================================
+  // Honor (temuan #50)
+  // =====================================================================
+
+  async honorList(userId: string) {
+    const tutor = await this.access.tutorProfile(userId);
+    return this.honor.list(tutor.id);
+  }
+
+  async honorDetail(userId: string, month: string) {
+    const tutor = await this.access.tutorProfile(userId);
+    return this.honor.detail(tutor.id, month);
+  }
+
+  async confirmHonor(
+    userId: string,
+    month: string,
+    dto: { received: boolean; note?: string },
+  ) {
+    const tutor = await this.access.tutorProfile(userId);
+    return this.honor.confirm(tutor.id, month, dto);
+  }
+
   listNotifications(userId: string) {
     return this.notifications.list(userId);
   }
@@ -565,6 +890,31 @@ export class TutorService {
   markAllRead(userId: string) {
     return this.notifications.markAllRead(userId);
   }
+}
+
+/**
+ * Temuan #46: hanya field presensi yang boleh dikoreksi. Nilai lain diabaikan
+ * agar `changes` tidak bisa dipakai mengubah kolom internal.
+ */
+const CORRECTABLE_FIELDS = [
+  'held',
+  'actualStart',
+  'actualEnd',
+  'studentPresent',
+  'topic',
+  'notes',
+  'cancelReason',
+] as const;
+
+function filterCorrectionChanges(input: Record<string, any>) {
+  const output: Record<string, any> = {};
+  for (const field of CORRECTABLE_FIELDS) {
+    if (input[field] !== undefined && input[field] !== null) {
+      output[field] =
+        typeof input[field] === 'string' ? input[field].trim() : input[field];
+    }
+  }
+  return output;
 }
 
 function displayName(name: string) {

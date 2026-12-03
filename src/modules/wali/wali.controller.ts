@@ -5,22 +5,32 @@ import {
   HttpCode,
   Param,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { AuthUser, CurrentUser, Roles } from '../../common/decorators';
 import { WaliService } from './wali.service';
+import { StorageService } from '../../infrastructure/storage/storage.service';
+import { ReceiptService } from './receipt.service';
 import {
   ObjectionDto,
   PayBillDto,
   PendaftaranDto,
+  ProposalDecisionDto,
   ReviewDto,
+  StopRequestDto,
   SubmitChangeDto,
+  WaliAccountDto,
 } from './wali.dto';
 
 @Roles('wali')
 @Controller('wali')
 export class WaliController {
-  constructor(private readonly wali: WaliService) {}
+  constructor(
+    private readonly wali: WaliService,
+    private readonly receipts: ReceiptService,
+    private readonly storage: StorageService,
+  ) {}
 
   @Get('dashboard')
   dashboard(
@@ -38,6 +48,15 @@ export class WaliController {
   @Get('akun')
   account(@CurrentUser() user: AuthUser) {
     return this.wali.account(user.id);
+  }
+
+  /** Temuan #48: perbarui kontak sendiri. */
+  @Put('akun')
+  updateAccount(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: WaliAccountDto,
+  ) {
+    return this.wali.updateAccount(user.id, dto);
   }
 
   @Get('pendaftaran/defaults')
@@ -73,6 +92,34 @@ export class WaliController {
     @Param('id') id: string,
   ) {
     return this.wali.registrationStatus(user.id, id);
+  }
+
+  /** Temuan #45: jawaban wali atas usulan jadwal pengelola. */
+  @Post('pendaftaran/:id/usulan-jadwal/terima')
+  @HttpCode(200)
+  acceptProposal(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.wali.acceptProposal(user.id, id);
+  }
+
+  @Post('pendaftaran/:id/usulan-jadwal/tolak')
+  @HttpCode(200)
+  declineProposal(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: ProposalDecisionDto,
+  ) {
+    return this.wali.declineProposal(user.id, id, dto.note);
+  }
+
+  /** Temuan #49: ajukan berhenti/cuti per sesi rutin. */
+  @Post('jadwal/:routineId/berhenti')
+  @HttpCode(200)
+  stopRequest(
+    @CurrentUser() user: AuthUser,
+    @Param('routineId') routineId: string,
+    @Body() dto: StopRequestDto,
+  ) {
+    return this.wali.submitStopRequest(user.id, routineId, dto);
   }
 
   @Get('jadwal')
@@ -198,6 +245,22 @@ export class WaliController {
     @Param('trxId') trxId: string,
   ) {
     return this.wali.paymentResult(user.id, trxId);
+  }
+
+  /** Temuan #54 (opsional): unduh kuitansi PDF satu transaksi. */
+  @Get('pembayaran/:trxId/kuitansi')
+  async receipt(
+    @CurrentUser() user: AuthUser,
+    @Param('trxId') trxId: string,
+  ) {
+    const file = await this.receipts.build(user.id, trxId);
+    const saved = await this.storage.saveBuffer(
+      file.buffer,
+      file.name,
+      file.mime,
+      user.id,
+    );
+    return { name: saved.name, size: saved.size, url: saved.url };
   }
 
   @Get('notifikasi')

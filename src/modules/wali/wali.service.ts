@@ -25,14 +25,18 @@ import {
   monthStart,
   nextDateForDay,
   parseGrade,
+  startOfDay,
   timeToMinutes,
 } from '../../common/utils';
 import {
   ObjectionDto,
   PayBillDto,
   PendaftaranDto,
+  ProposalInputDto,
   ReviewDto,
+  StopRequestDto,
   SubmitChangeDto,
+  WaliAccountDto,
 } from './wali.dto';
 
 @Injectable()
@@ -46,7 +50,12 @@ export class WaliService {
 
   private lessonInclude = {
     // Temuan #27: sertakan berkas dokumentasi agar url-nya bisa dibuka.
-    attendance: { include: { attachment: true } },
+    attendance: {
+      include: {
+        attachment: true,
+        correction: true,
+      },
+    },
     pair: {
       include: {
         student: { include: { parent: true } },
@@ -150,6 +159,9 @@ export class WaliService {
               name: nextTutorName,
               initials: initials(nextTutorName),
               specialty: `Tutor ${nextSession.pair.tutor.subjects.join(' & ')}`,
+              ...(nextSession.pair.tutor.user.avatarUrl
+                ? { avatarUrl: nextSession.pair.tutor.user.avatarUrl }
+                : {}),
             },
           }
         : null,
@@ -198,6 +210,8 @@ export class WaliService {
       email: user?.email ?? '',
       whatsapp: user?.whatsapp ?? '',
       username: user?.username ?? '',
+      // Temuan #52: avatar pada layar Akun.
+      avatarUrl: user?.avatarUrl ?? null,
       students: students.map((student) => ({
         id: student.id,
         name: student.name,
@@ -209,6 +223,198 @@ export class WaliService {
       lbbContact: contact,
       appVersion: version,
     };
+  }
+
+  /**
+   * Temuan #48: wali memperbarui kontak sendiri. Email harus unik karena
+   * dipakai untuk masuk dan menerima kredensial (#36).
+   */
+  async updateAccount(userId: string, dto: WaliAccountDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw ApiException.unauthorized('Akun tidak ditemukan');
+    const email = dto.email?.trim().toLowerCase();
+    if (email && email !== user.email) {
+      const taken = await this.prisma.user.findUnique({ where: { email } });
+      if (taken) {
+        throw ApiException.conflict(
+          'duplicate_field',
+          'Email sudah dipakai akun lain.',
+          { field: 'email' },
+        );
+      }
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        ...(dto.whatsapp !== undefined
+          ? { whatsapp: dto.whatsapp.trim() || null }
+          : {}),
+        ...(email ? { email } : {}),
+      },
+    });
+    return this.account(userId);
+  }
+
+  // =====================================================================
+  // Usulan jadwal dari pengelola (temuan #45)
+  // =====================================================================
+
+  async acceptProposal(userId: string, id: string) {
+    const registration = await this.ownedRegistration(userId, id);
+    const existingPair = await this.prisma.pair.findUnique({
+      where: { registrationId: id },
+      select: { id: true },
+    });
+    if (existingPair) {
+      throw ApiException.conflict(
+        'already_processed',
+        'Pendaftaran sudah dipasangkan dengan tutor.',
+      );
+    }
+    if (registration.proposalStatus !== 'menunggu') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Usulan jadwal sudah dijawab.',
+      );
+    }
+    await this.prisma.registration.update({
+      where: { id },
+      data: {
+        days: registration.proposalDays,
+        startTime: registration.proposalStartTime ?? registration.startTime,
+        proposalStatus: 'diterima',
+        proposalDecisionAt: new Date(),
+        // Kembali ke antrean pencocokan tanpa tutor terpilih.
+        matchedTutorId: null,
+        matchedAt: null,
+      },
+    });
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'pendaftaran',
+      title: 'Wali menerima usulan jadwal',
+      body: `${registration.studentName} · ${registration.proposalDays.join(', ')} ${registration.proposalStartTime}`,
+      to: `/pengelola/pendaftaran/${id}`,
+    });
+    return this.registrationStatus(userId, id);
+  }
+
+  async declineProposal(userId: string, id: string, note?: string) {
+    const registration = await this.ownedRegistration(userId, id);
+    if (registration.proposalStatus !== 'menunggu') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Usulan jadwal sudah dijawab.',
+      );
+    }
+    await this.prisma.registration.update({
+      where: { id },
+      data: {
+        proposalStatus: 'ditolak',
+        proposalDecisionAt: new Date(),
+        proposalDecisionNote: note?.trim() || null,
+      },
+    });
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'pendaftaran',
+      title: 'Wali menolak usulan jadwal',
+      body: `${registration.studentName}${note ? ` · ${note.trim()}` : ''}`,
+      to: `/pengelola/pendaftaran/${id}`,
+    });
+    return this.registrationStatus(userId, id);
+  }
+
+  private async ownedRegistration(userId: string, id: string) {
+    const registration = await this.prisma.registration.findFirst({
+      where: { id, parentId: userId },
+    });
+    if (!registration) throw ApiException.notFound('Pendaftaran tidak ditemukan');
+    return registration;
+  }
+
+  // =====================================================================
+  // Berhenti / cuti les (temuan #49)
+  // =====================================================================
+
+  async submitStopRequest(userId: string, routineId: string, dto: StopRequestDto) {
+    // `routineId` dari FE adalah ID sesi rutin (PairSession) atau ID pasangan.
+    const pair = await this.prisma.pair.findFirst({
+      where: {
+        student: { parentId: userId },
+        OR: [{ sessions: { some: { id: routineId } } }, { id: routineId }],
+      },
+      include: { student: true, sessions: true },
+    });
+    if (!pair) throw ApiException.notFound('Jadwal tidak ditemukan');
+    if (pair.status !== 'aktif') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Jadwal les ini sudah tidak aktif.',
+      );
+    }
+    const effectiveFrom = parseDate(dto.effectiveFrom);
+    const today = startOfDay(new Date());
+    if (effectiveFrom < today) {
+      throw ApiException.unprocessable(
+        'Tanggal berlaku tidak boleh sebelum hari ini',
+        [
+          {
+            field: 'effectiveFrom',
+            message: 'Tanggal berlaku tidak boleh sebelum hari ini',
+          },
+        ],
+      );
+    }
+    const until = dto.until ? parseDate(dto.until) : null;
+    if (dto.type === 'cuti') {
+      if (!until) {
+        throw ApiException.unprocessable('Tanggal selesai cuti wajib diisi', [
+          { field: 'until', message: 'Tanggal selesai cuti wajib diisi' },
+        ]);
+      }
+      if (until < effectiveFrom) {
+        throw ApiException.unprocessable(
+          'Tanggal selesai cuti harus setelah tanggal mulai',
+          [
+            {
+              field: 'until',
+              message: 'Tanggal selesai cuti harus setelah tanggal mulai',
+            },
+          ],
+        );
+      }
+    }
+    const pending = await this.prisma.stopRequest.findFirst({
+      where: { pairId: pair.id, status: 'menunggu' },
+    });
+    if (pending) {
+      throw ApiException.conflict(
+        'request_pending',
+        'Masih ada pengajuan berhenti/cuti yang menunggu keputusan.',
+        { requestId: pending.id },
+      );
+    }
+    const request = await this.prisma.stopRequest.create({
+      data: {
+        pairId: pair.id,
+        studentId: pair.studentId,
+        parentId: userId,
+        tutorId: pair.tutorId,
+        type: dto.type,
+        effectiveFrom,
+        until,
+        reason: dto.reason.trim(),
+      },
+    });
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'perubahan-jadwal',
+      title:
+        dto.type === 'berhenti'
+          ? 'Pengajuan berhenti les'
+          : 'Pengajuan cuti les',
+      body: `${pair.student.name} · mulai ${dateLabel(effectiveFrom)}`,
+      to: `/pengelola/pengajuan-berhenti/${request.id}`,
+    });
+    return serializeStopRequest(request, pair.student.name);
   }
 
   async registrationDefaults(userId: string) {
@@ -513,6 +719,9 @@ export class WaliService {
           tutor: {
             name: pair.tutor.user.name,
             shortName: pair.tutor.shortName,
+            ...(pair.tutor.user.avatarUrl
+              ? { avatarUrl: pair.tutor.user.avatarUrl }
+              : {}),
           },
           location: pair.student.address ?? '',
           since: pair.effectiveFrom,
@@ -561,6 +770,9 @@ export class WaliService {
       tutor: {
         name: pairSession.pair.tutor.user.name,
         shortName: pairSession.pair.tutor.shortName,
+        ...(pairSession.pair.tutor.user.avatarUrl
+          ? { avatarUrl: pairSession.pair.tutor.user.avatarUrl }
+          : {}),
       },
       location: pairSession.pair.student.address ?? '',
       since: pairSession.pair.effectiveFrom,
@@ -802,6 +1014,21 @@ export class WaliService {
         reviewSubmittedAt: new Date(),
       },
     });
+    // Temuan #53: ulasan rendah (<= 2) langsung diberitahukan ke pengelola.
+    if (dto.rating <= 2) {
+      const tutor = await this.prisma.tutorProfile.findUnique({
+        where: { id: session.pair.tutorId },
+        include: { user: true },
+      });
+      if (tutor) {
+        await this.notifications.notifyRole('pengelola', {
+          kind: 'ulasan',
+          title: `Ulasan rendah untuk ${tutor.user.name}`,
+          body: `★${dto.rating} · ${session.subject} · ${session.pair.student.name}`,
+          to: `/pengelola/tutor/${tutor.id}`,
+        });
+      }
+    }
     return serializeAttendanceSession({ ...session, attendance: updated });
   }
 
@@ -861,7 +1088,8 @@ export class WaliService {
         student: { parentId: userId },
         status: { not: 'lunas' },
       },
-      include: { student: true, items: true },
+      // Temuan #54: `payments` ikut agar layar detail bisa menghitung sisa.
+      include: { student: true, items: true, payments: true },
       orderBy: { dueDate: 'asc' },
     });
     const unread = await this.notifications.unreadCount(userId);
@@ -937,10 +1165,18 @@ export class WaliService {
         body: `Tagihan ${bill.period.toLocaleDateString('id-ID', { month: 'long' })} Rp${dto.nominal.toLocaleString('id-ID')}`,
         to: '/wali/tagihan?tab=riwayat',
       });
+      // Temuan #53: pengelola juga perlu tahu pembayaran masuk.
+      const settled = paid >= bill.total;
+      await this.notifications.notifyRole('pengelola', {
+        kind: 'pembayaran',
+        title: 'Pembayaran tagihan diterima',
+        body: `${bill.student.name} · Rp${dto.nominal.toLocaleString('id-ID')} · ${settled ? 'Lunas' : 'Sebagian'}`,
+        to: `/pengelola/laporan-keuangan/tagihan/${bill.id}`,
+      });
     }
     const refreshed = await this.prisma.bill.findUnique({
       where: { id: bill.id },
-      include: { student: true, items: true },
+      include: { student: true, items: true, payments: true },
     });
     return {
       payment: serializePayment(payment),
@@ -951,7 +1187,13 @@ export class WaliService {
   async payments(userId: string) {
     const payments = await this.prisma.paymentTransaction.findMany({
       where: { bill: { student: { parentId: userId } } },
-      include: { bill: { include: { student: true, items: true } } },
+      // Temuan #54: `bill.payments` dipakai untuk menghitung sisa tagihan
+      // setelah transaksi ini.
+      include: {
+        bill: {
+          include: { student: true, items: true, payments: true },
+        },
+      },
       orderBy: { createdAt: 'desc' },
     });
     return payments.map(serializePayment);
@@ -963,7 +1205,11 @@ export class WaliService {
         OR: [{ id: trxId }, { externalId: trxId }],
         bill: { student: { parentId: userId } },
       },
-      include: { bill: { include: { student: true, items: true } } },
+      include: {
+        bill: {
+          include: { student: true, items: true, payments: true },
+        },
+      },
     });
     if (!payment) throw ApiException.notFound('Pembayaran tidak ditemukan');
     return {
@@ -983,6 +1229,37 @@ export class WaliService {
   markAllRead(userId: string) {
     return this.notifications.markAllRead(userId);
   }
+}
+
+function parseDate(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    throw ApiException.unprocessable('Tanggal tidak valid', [
+      { field: 'effectiveFrom', message: 'Gunakan format YYYY-MM-DD' },
+    ]);
+  }
+  return startOfDay(date);
+}
+
+const dateLabel = (value: Date) =>
+  value.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+function serializeStopRequest(request: any, studentName: string) {
+  return {
+    id: request.id,
+    pairId: request.pairId,
+    studentName,
+    type: request.type,
+    effectiveFrom: request.effectiveFrom,
+    until: request.until ?? null,
+    reason: request.reason,
+    status: request.status,
+    submittedAt: request.submittedAt,
+  };
 }
 
 function nextSessionFor(dayOfWeek: number, startTime: string) {

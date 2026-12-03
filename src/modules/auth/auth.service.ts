@@ -2,14 +2,16 @@ import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import bcrypt from 'bcryptjs';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { CredentialsService } from '../shared/credentials.service';
 import { ApiException } from '../../common/errors';
-import { LoginDto } from './login.dto';
+import { ChangePasswordDto, LoginDto } from './login.dto';
 
 @Injectable()
 export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
+    private readonly credentials: CredentialsService,
   ) {}
 
   async login(dto: LoginDto) {
@@ -52,6 +54,9 @@ export class AuthService {
       username: user.username,
       email: user.email,
       whatsapp: user.whatsapp,
+      avatarUrl: user.avatarUrl,
+      // Temuan #36: FE membuka layar Ganti Password setelah login.
+      mustChangePassword: user.mustChangePassword,
       token,
     };
   }
@@ -66,10 +71,65 @@ export class AuthService {
       username: user.username,
       email: user.email,
       whatsapp: user.whatsapp,
+      avatarUrl: user.avatarUrl,
+      mustChangePassword: user.mustChangePassword,
     };
   }
 
   async logout() {
     return { ok: true };
+  }
+
+  /** Temuan #36: ganti password sendiri, semua peran. */
+  async changePassword(userId: string, dto: ChangePasswordDto) {
+    const user = await this.prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw ApiException.unauthorized('Akun tidak ditemukan');
+    const valid = await bcrypt.compare(dto.currentPassword, user.passwordHash);
+    if (!valid) {
+      throw new ApiException(
+        400,
+        'invalid_password',
+        'Password saat ini salah',
+      );
+    }
+    if (dto.newPassword.length < 8) {
+      throw ApiException.unprocessable('Password baru minimal 8 karakter', [
+        { field: 'newPassword', message: 'Password baru minimal 8 karakter' },
+      ]);
+    }
+    if (dto.newPassword === dto.currentPassword) {
+      throw ApiException.unprocessable(
+        'Password baru harus berbeda dari password lama',
+        [
+          {
+            field: 'newPassword',
+            message: 'Password baru harus berbeda dari password lama',
+          },
+        ],
+      );
+    }
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: {
+        passwordHash: await bcrypt.hash(dto.newPassword, 10),
+        mustChangePassword: false,
+      },
+    });
+    return { ok: true };
+  }
+
+  /**
+   * Temuan #36: lupa password. Selalu 204 agar keberadaan akun tidak terbuka;
+   * bila akun ada, password sementara baru dikirim lewat saluran #39.
+   */
+  async forgotPassword(identifier: string) {
+    const value = identifier.trim().toLowerCase();
+    const user = await this.prisma.user.findFirst({
+      where: { OR: [{ username: value }, { email: value }], isActive: true },
+    });
+    if (user) {
+      await this.credentials.issue(user);
+    }
+    return null;
   }
 }

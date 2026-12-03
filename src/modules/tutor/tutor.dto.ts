@@ -1,7 +1,10 @@
 import { Type } from 'class-transformer';
 import {
+  IsArray,
   IsBoolean,
+  IsEmail,
   IsInt,
+  IsObject,
   IsNumber,
   IsOptional,
   IsString,
@@ -42,6 +45,44 @@ export class TutorChangeDto {
   @IsString() @MinLength(1) day!: string;
   @IsString() @MinLength(1) startTime!: string;
   @IsString() @MinLength(1) reason!: string;
+}
+
+/** Temuan #48: tutor memperbarui kontak sendiri. */
+export class TutorAccountDto {
+  @IsString() @IsOptional() whatsapp?: string;
+  @IsEmail() @IsOptional() email?: string;
+}
+
+/** Temuan #48: hari/jam/mapel/jenjang yang bersedia diajar. */
+export class TutorAvailabilityDto {
+  @IsArray() @IsString({ each: true }) @IsOptional() days?: string[];
+  @IsString() @IsOptional() availableFrom?: string;
+  @IsString() @IsOptional() availableUntil?: string;
+  @IsArray() @IsString({ each: true }) @IsOptional() subjects?: string[];
+  @IsArray() @IsString({ each: true }) @IsOptional() levels?: string[];
+}
+
+/** Temuan #50: konfirmasi honor diterima / laporan selisih. */
+export class HonorConfirmDto {
+  @IsBoolean() received!: boolean;
+  @IsString() @IsOptional() note?: string;
+}
+
+/** Temuan #46: pengajuan koreksi presensi oleh tutor. */
+export class CorrectionDto {
+  @IsObject() changes!: Record<string, any>;
+  @IsString() @MinLength(1) reason!: string;
+}
+
+/** Temuan #47: klarifikasi tutor atas keberatan wali. */
+export class ClarificationDto {
+  @IsString() @MinLength(1) message!: string;
+}
+
+/** Temuan #41: alasan penolakan penawaran mengikuti pilihan di frontend. */
+export class DeclineOfferTutorDto {
+  @IsString() @MinLength(1) reason!: string;
+  @IsString() @IsOptional() note?: string;
 }
 
 export class TutorReviewDto {

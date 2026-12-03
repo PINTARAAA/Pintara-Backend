@@ -5,6 +5,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Put,
   Query,
   UploadedFile,
   UseInterceptors,
@@ -12,7 +13,16 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, Roles } from '../../common/decorators';
 import { TutorService } from './tutor.service';
-import { AttendanceDto, TutorChangeDto } from './tutor.dto';
+import {
+  AttendanceDto,
+  ClarificationDto,
+  CorrectionDto,
+  DeclineOfferTutorDto,
+  HonorConfirmDto,
+  TutorAccountDto,
+  TutorAvailabilityDto,
+  TutorChangeDto,
+} from './tutor.dto';
 
 @Roles('tutor')
 @Controller('tutor')
@@ -27,6 +37,24 @@ export class TutorController {
   @Get('akun')
   account(@CurrentUser() user: AuthUser) {
     return this.tutor.account(user.id);
+  }
+
+  /** Temuan #48: tutor memperbarui kontak sendiri. */
+  @Put('akun')
+  updateAccount(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: TutorAccountDto,
+  ) {
+    return this.tutor.updateAccount(user.id, dto);
+  }
+
+  /** Temuan #48: hari/jam/mapel/jenjang yang bersedia diajar. */
+  @Put('ketersediaan')
+  updateAvailability(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: TutorAvailabilityDto,
+  ) {
+    return this.tutor.updateAvailability(user.id, dto);
   }
 
   @Get('presensi')
@@ -55,6 +83,28 @@ export class TutorController {
     @Body() dto: AttendanceDto,
   ) {
     return this.tutor.submitAttendance(user.id, id, dto);
+  }
+
+  /** Temuan #46: ajukan koreksi presensi selama belum final. */
+  @Post('presensi/:id/koreksi')
+  @HttpCode(200)
+  correct(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: CorrectionDto,
+  ) {
+    return this.tutor.submitCorrection(user.id, id, dto);
+  }
+
+  /** Temuan #47: klarifikasi tutor atas keberatan wali. */
+  @Post('presensi/:id/klarifikasi')
+  @HttpCode(200)
+  clarify(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: ClarificationDto,
+  ) {
+    return this.tutor.submitClarification(user.id, id, dto);
   }
 
   @Post('dokumentasi')
@@ -95,6 +145,56 @@ export class TutorController {
     @Body() dto: TutorChangeDto,
   ) {
     return this.tutor.submitChange(user.id, dto);
+  }
+
+  // ---------- Honor (temuan #50) ----------
+
+  @Get('honor')
+  honorList(@CurrentUser() user: AuthUser) {
+    return this.tutor.honorList(user.id);
+  }
+
+  @Get('honor/:bulan')
+  honorDetail(@CurrentUser() user: AuthUser, @Param('bulan') bulan: string) {
+    return this.tutor.honorDetail(user.id, bulan);
+  }
+
+  @Post('honor/:bulan/konfirmasi')
+  @HttpCode(200)
+  confirmHonor(
+    @CurrentUser() user: AuthUser,
+    @Param('bulan') bulan: string,
+    @Body() dto: HonorConfirmDto,
+  ) {
+    return this.tutor.confirmHonor(user.id, bulan, dto);
+  }
+
+  // ---------- Penawaran (temuan #41) ----------
+
+  @Get('penawaran')
+  offers(@CurrentUser() user: AuthUser) {
+    return this.tutor.offerList(user.id);
+  }
+
+  @Get('penawaran/:id')
+  offer(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tutor.offerDetail(user.id, id);
+  }
+
+  @Post('penawaran/:id/terima')
+  @HttpCode(200)
+  acceptOffer(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tutor.acceptOffer(user.id, id);
+  }
+
+  @Post('penawaran/:id/tolak')
+  @HttpCode(200)
+  declineOffer(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: DeclineOfferTutorDto,
+  ) {
+    return this.tutor.declineOffer(user.id, id, dto);
   }
 
   @Get('notifikasi')

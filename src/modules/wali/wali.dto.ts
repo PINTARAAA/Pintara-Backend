@@ -1,6 +1,8 @@
 import {
   IsArray,
   IsBoolean,
+  IsEmail,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -46,6 +48,31 @@ export class ReviewDto {
 export class PayBillDto {
   @IsNumber() @Min(1) nominal!: number;
   @IsBoolean() @IsOptional() simulateFailure?: boolean;
+}
+
+/** Temuan #48: wali memperbarui kontak sendiri. */
+export class WaliAccountDto {
+  @IsString() @IsOptional() whatsapp?: string;
+  @IsEmail() @IsOptional() email?: string;
+}
+
+/** Temuan #45: usulan jadwal dari pengelola / jawaban wali. */
+export class ProposalInputDto {
+  @IsArray() @IsString({ each: true }) days!: string[];
+  @IsString() @MinLength(1) startTime!: string;
+  @IsString() @IsOptional() note?: string;
+}
+
+export class ProposalDecisionDto {
+  @IsString() @IsOptional() note?: string;
+}
+
+/** Temuan #49: pengajuan berhenti atau cuti les. */
+export class StopRequestDto {
+  @IsIn(['berhenti', 'cuti']) type!: 'berhenti' | 'cuti';
+  @IsString() @MinLength(1) effectiveFrom!: string;
+  @IsString() @IsOptional() until?: string | null;
+  @IsString() @MinLength(1) reason!: string;
 }
 
 export class BelumDigunakanDto {
