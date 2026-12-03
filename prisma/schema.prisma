@@ -356,7 +356,7 @@ model PaymentTransaction {
   amount     Int
   method     String // QRIS | Virtual Account BCA | GoPay
   status     String // berhasil | kedaluwarsa | gagal
-  externalId String?
+  externalId String? @unique
   raw        Json?
   manual     Json?
   createdAt  DateTime  @default(now())

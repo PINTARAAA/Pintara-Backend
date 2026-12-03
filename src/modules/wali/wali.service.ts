@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AccessService } from '../shared/access.service';
 import { NotificationsService } from '../shared/notifications.service';
@@ -11,15 +12,19 @@ import {
   serializeRegistrationForWali,
 } from '../shared/serializers';
 import { ApiException } from '../../common/errors';
+import { withSequentialNumber } from '../../common/sequential-number';
 import {
   addDays,
   addMinutesToTime,
   dayIndex,
   dayName,
+  findRoutine,
+  guessSalutation,
   initials,
   monthEnd,
   monthStart,
   nextDateForDay,
+  parseGrade,
   timeToMinutes,
 } from '../../common/utils';
 import {
@@ -74,7 +79,11 @@ export class WaliService {
     );
     const nextSession = lessons.find((lesson) => lesson.start > now) ?? null;
     const weekSchedule = lessons.filter(
-      (lesson) => lesson.start >= now && lesson.start <= weekEnd,
+      (lesson) =>
+        lesson.start >= now &&
+        lesson.start <= weekEnd &&
+        // Temuan #40b: sesi yang sama tidak boleh tampil dua kali.
+        lesson.id !== nextSession?.id,
     );
     const history = lessons
       .filter((lesson) => lesson.start < now && lesson.attendance)
@@ -94,17 +103,27 @@ export class WaliService {
       });
     }
     if (bills.length) {
+      const overdue = bills.filter((bill) => bill.dueDate < now).length;
       tasks.push({
         id: 'tagihan',
         icon: 'wallet',
         title: 'Bayar tagihan',
-        description: `${bills.length} tagihan · ${bills.filter((bill) => bill.dueDate < now).length} lewat jatuh tempo`,
+        // Temuan #40c: jangan tulis "· 0 lewat jatuh tempo"; kirim highlight
+        // terpisah agar FE tidak perlu mengurai teks.
+        description: `${bills.length} tagihan`,
+        ...(overdue
+          ? { highlight: `${overdue} lewat jatuh tempo`, urgent: true }
+          : {}),
         amount: bills.reduce(
           (sum, bill) => sum + Math.max(0, bill.total - bill.paid),
           0,
         ),
         to: '/wali/tagihan',
       });
+    }
+    if (pending.length) {
+      // Aksi utama di daftar "Perlu tindakan".
+      tasks.find((task) => task.id === 'validasi').actionLabel = 'Validasi';
     }
 
     const nextTutor = nextSession?.pair.tutor;
@@ -121,6 +140,8 @@ export class WaliService {
       nextSession: nextSession
         ? {
             id: nextSession.id,
+            // Temuan #40a: tautan "Ajukan perubahan" butuh ID sesi rutin.
+            routineId: findRoutineId(nextSession),
             subject: nextSession.subject,
             start: nextSession.start,
             end: nextSession.end,
@@ -134,6 +155,7 @@ export class WaliService {
       tasks,
       weekSchedule: weekSchedule.map((lesson) => ({
         id: lesson.id,
+        routineId: findRoutineId(lesson),
         subject: lesson.subject,
         start: lesson.start,
         end: lesson.end,
@@ -196,6 +218,26 @@ export class WaliService {
     };
   }
 
+  private async createRegistrationWithNumber(
+    prefix: string,
+    data: Omit<Prisma.RegistrationUncheckedCreateInput, 'number'>,
+  ) {
+    return withSequentialNumber(
+      `${prefix}-`,
+      4,
+      (key) =>
+        this.prisma.registration
+          .findFirst({
+            where: { number: { startsWith: key } },
+            orderBy: { number: 'desc' },
+            select: { number: true },
+          })
+          .then((row) => (row?.number ? { number: row.number } : null)),
+      (number) =>
+        this.prisma.registration.create({ data: { ...data, number } }),
+    );
+  }
+
   async submitRegistration(userId: string, dto: PendaftaranDto) {
     const active = await this.prisma.registration.findFirst({
       where: {
@@ -244,11 +286,13 @@ export class WaliService {
     }
 
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
-    const count = await this.prisma.registration.count();
     const now = new Date();
-    const registration = await this.prisma.registration.create({
-      data: {
-        number: `REG-${now.getFullYear()}-${String(count + 1).padStart(4, '0')}`,
+    // Temuan #14: nomor dari `count() + 1` bisa bentrok dengan data seed
+    // (REG-2026-0100…) dan dua submit bersamaan. Ambil nomor terbesar tahun
+    // berjalan + 1, ulangi sekali bila balapan menghasilkan P2002.
+    const registration = await this.createRegistrationWithNumber(
+      `REG-${now.getFullYear()}`,
+      {
         parentId: userId,
         studentId: student.id,
         studentName: dto.studentName.trim(),
@@ -267,7 +311,7 @@ export class WaliService {
         notes: dto.notes?.trim() || null,
         status: 'menunggu_verifikasi',
       },
-    });
+    );
 
     await this.notifications.notifyRole('pengelola', {
       kind: 'pendaftaran',
@@ -413,7 +457,7 @@ export class WaliService {
         to,
         sessions: lessons.map((lesson) => ({
           id: lesson.id,
-          routineId: findRoutineId(lesson, pairs),
+          routineId: findRoutineId(lesson),
           subject: lesson.subject,
           start: lesson.start,
           end: lesson.end,
@@ -605,6 +649,13 @@ export class WaliService {
     if (!session.attendance) {
       throw ApiException.badRequest('Presensi belum diisi tutor');
     }
+    // Temuan #28: hanya presensi yang masih menunggu validasi boleh disetujui.
+    if (session.attendance.validation !== 'belum_divalidasi') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Presensi sudah diproses',
+      );
+    }
     const updated = await this.prisma.attendanceRecord.update({
       where: { id: session.attendance.id },
       data: { validation: 'sudah_divalidasi', validatedAt: new Date() },
@@ -623,12 +674,24 @@ export class WaliService {
     if (!session.attendance) {
       throw ApiException.badRequest('Presensi belum diisi tutor');
     }
+    // Temuan #28: keberatan hanya untuk presensi yang belum divalidasi, dan
+    // tinjauan lama dikosongkan agar hasil tinjauan sebelumnya tidak terbawa
+    // saat keberatan baru diajukan (temuan #32c).
+    if (session.attendance.validation !== 'belum_divalidasi') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Presensi sudah diproses',
+      );
+    }
     const updated = await this.prisma.attendanceRecord.update({
       where: { id: session.attendance.id },
       data: {
         validation: 'keberatan',
         objectionReason: dto.reason.trim(),
         objectionAt: new Date(),
+        objectionCorrected: null,
+        objectionNote: null,
+        validatedAt: null,
       },
     });
     await this.notifications.create(session.pair.tutor.userId, {
@@ -673,6 +736,17 @@ export class WaliService {
     const session = await this.access.sessionForUser(user, id);
     if (!session.attendance) {
       throw ApiException.badRequest('Presensi belum diisi tutor');
+    }
+    // Temuan #28: ulasan hanya setelah presensi divalidasi wali dan belum
+    // pernah diulas (sebelumnya bisa menimpa ulasan lama).
+    if (session.attendance.validation !== 'sudah_divalidasi') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Presensi belum divalidasi',
+      );
+    }
+    if (session.attendance.reviewSubmittedAt) {
+      throw ApiException.conflict('already_processed', 'Ulasan sudah dikirim');
     }
     const updated = await this.prisma.attendanceRecord.update({
       where: { id: session.attendance.id },
@@ -775,20 +849,33 @@ export class WaliService {
     const method =
       dto.nominal === remaining ? 'QRIS' : 'Virtual Account BCA';
     const now = new Date();
+    // Temuan #33: nomor transaksi unik per hari, aman dari balapan. Format
+    // TRX-YYYYMMDD-NNNN; seed memakai TRX-SEED-… sehingga tidak bentrok.
     const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-    const count = await this.prisma.paymentTransaction.count();
-    const externalId = `TRX-${ymd}-${String(8841 + count).padStart(4, '0')}`;
-    const payment = await this.prisma.paymentTransaction.create({
-      data: {
-        billId,
-        billPeriod: bill.period,
-        amount: dto.nominal,
-        method,
-        status,
-        externalId,
-        paidAt: status === 'berhasil' ? now : null,
-      },
-    });
+    const payment = await withSequentialNumber(
+      `TRX-${ymd}-`,
+      4,
+      (prefix) =>
+        this.prisma.paymentTransaction.findFirst({
+          where: { externalId: { startsWith: prefix } },
+          orderBy: { externalId: 'desc' },
+          select: { externalId: true },
+        }).then((row) =>
+          row?.externalId ? { number: row.externalId } : null,
+        ),
+      (externalId) =>
+        this.prisma.paymentTransaction.create({
+          data: {
+            billId,
+            billPeriod: bill.period,
+            amount: dto.nominal,
+            method,
+            status,
+            externalId,
+            paidAt: status === 'berhasil' ? now : null,
+          },
+        }),
+    );
     if (status === 'berhasil') {
       const paid = bill.paid + dto.nominal;
       await this.prisma.bill.update({
@@ -852,19 +939,6 @@ export class WaliService {
   }
 }
 
-function parseGrade(value: string): [string, string] {
-  const match = value.trim().match(/^(\d+)\s*(SD|SMP|SMA)?$/i);
-  if (match) {
-    return [match[1], (match[2] ?? 'SMP').toUpperCase()];
-  }
-  const parts = value.trim().split(/\s+/);
-  return [parts[0] ?? value, (parts[1] ?? 'SMP').toUpperCase()];
-}
-
-function guessSalutation(name: string): string {
-  return /^ibu\b/i.test(name) ? 'Ibu' : 'Bapak';
-}
-
 function nextSessionFor(dayOfWeek: number, startTime: string) {
   const date = nextDateForDay(dayOfWeek);
   const [hours, minutes] = startTime.split('.').map(Number);
@@ -872,7 +946,6 @@ function nextSessionFor(dayOfWeek: number, startTime: string) {
   return date;
 }
 
-function findRoutineId(lesson: any, pairs: any[]): string | undefined {
-  const pair = pairs.find((item) => item.id === lesson.pairId);
-  return pair?.sessions?.find((session: any) => session.subject === lesson.subject)?.id;
+function findRoutineId(lesson: any): string | undefined {
+  return findRoutine(lesson)?.id;
 }

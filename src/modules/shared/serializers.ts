@@ -45,9 +45,14 @@ export function serializeAttendanceSession(session: any) {
 export function serializeTutorSession(session: any) {
   const record = session.attendance;
   const pair = session.pair;
+  const tutorName = pair?.tutor?.user?.name ?? '';
   return {
     id: session.id,
     subject: session.subject,
+    // Dipakai layar pengelola yang melihat presensi semua tutor (temuan #31).
+    ...(tutorName
+      ? { tutor: { name: tutorName, initials: initials(tutorName) } }
+      : {}),
     student: {
       name: pair?.student?.name ?? '',
       parentName: pair?.student?.parent?.name ?? '',

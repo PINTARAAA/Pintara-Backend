@@ -24,6 +24,7 @@ import {
   MonthDto,
   ObjectionReviewDto,
   PayHonorDto,
+  RegistrationEditDto,
   RejectRegistrationDto,
   ReportDto,
   ResendAllDto,
@@ -77,6 +78,15 @@ export class PengelolaController {
     @Body() dto: RejectRegistrationDto,
   ) {
     return this.pengelola.rejectRegistration(id, dto);
+  }
+
+  // Perbaiki data pendaftaran sebelum verifikasi (temuan #18)
+  @Put('pendaftaran/:id')
+  editRegistration(
+    @Param('id') id: string,
+    @Body() dto: RegistrationEditDto,
+  ) {
+    return this.pengelola.editRegistration(id, dto);
   }
 
   @Get('pencocokan')

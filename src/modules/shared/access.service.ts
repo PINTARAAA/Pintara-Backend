@@ -61,7 +61,8 @@ export class AccessService {
     if (user.role === 'tutor' && session.pair.tutor.userId === user.id) {
       return session;
     }
-    throw ApiException.forbidden('Anda tidak memiliki akses ke sesi ini');
+    // Temuan #29: 403 membocorkan keberadaan ID; pakai 404 seperti data lain.
+    throw ApiException.notFound('Sesi tidak ditemukan');
   }
 
   async pairForUser(user: AuthUser, pairId: string) {

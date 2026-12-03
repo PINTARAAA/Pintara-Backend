@@ -29,7 +29,11 @@ export class AttendanceDto {
 }
 
 export class TutorChangeDto {
-  @IsString() @MinLength(1) routineId!: string;
+  // Legacy: ID pasangan (dipakai frontend saat ini). Kontrak baru: ID
+  // PairSession. Salah satu wajib ada.
+  @IsString() @IsOptional() routineId?: string;
+  @IsString() @IsOptional() sessionId?: string;
+  @IsString() @IsOptional() subject?: string;
   @IsString() @MinLength(1) scope!: string;
   @IsString() @MinLength(1) day!: string;
   @IsString() @MinLength(1) startTime!: string;

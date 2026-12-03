@@ -73,6 +73,21 @@ export function gradeLabel(grade: string, level: string): string {
   return `Kelas ${grade} ${level}`;
 }
 
+/** "5 SD" / "8" → [grade, level]; level default SMP bila tidak disebut. */
+export function parseGrade(value: string): [string, string] {
+  const match = value.trim().match(/^(\d+)\s*(SD|SMP|SMA)?$/i);
+  if (match) {
+    return [match[1], (match[2] ?? 'SMP').toUpperCase()];
+  }
+  const parts = value.trim().split(/\s+/);
+  return [parts[0] ?? value, (parts[1] ?? 'SMP').toUpperCase()];
+}
+
+/** Sapaan dari nama depan; dipakai saat wali/pendaftaran belum punya field sapaan. */
+export function guessSalutation(name: string): string {
+  return /^ibu\b/i.test(name) ? 'Ibu' : 'Bapak';
+}
+
 export function monthStart(date: Date): Date {
   return new Date(date.getFullYear(), date.getMonth(), 1);
 }
@@ -128,6 +143,36 @@ export function overlaps(
   return (
     timeToMinutes(a.start) < timeToMinutes(b.end) + bufferMinutes &&
     timeToMinutes(b.start) < timeToMinutes(a.end) + bufferMinutes
+  );
+}
+
+/**
+ * Cari sesi rutin (`PairSession`) yang cocok dengan sebuah sesi les.
+ *
+ * Mapel saja tidak cukup bila pasangan punya dua sesi mapel sama di hari
+ * berbeda (Rizky: Matematika Sabtu & IPA Selasa), jadi cocokkan mapel lalu
+ * jam mulai, dan hari bila sesi itu punya `dayOfWeek`. Dipakai dashboard wali
+ * (#40a), jadwal tutor (#25), dan detail sesi tutor (#23).
+ */
+export function findRoutine(
+  lesson: {
+    subject: string;
+    start: Date;
+    pair?: { sessions?: any[] } | null;
+  },
+  sessions?: any[],
+): any | undefined {
+  const list = sessions ?? lesson.pair?.sessions ?? [];
+  if (!list.length) return undefined;
+  const startTime = minutesToTime(lesson.start.getHours() * 60 + lesson.start.getMinutes());
+  const candidates = list.filter((session) => session.subject === lesson.subject);
+  return (
+    candidates.find(
+      (session) => session.startTime === startTime && session.dayOfWeek === lesson.start.getDay(),
+    ) ??
+    candidates.find((session) => session.startTime === startTime) ??
+    candidates.find((session) => session.dayOfWeek === lesson.start.getDay()) ??
+    candidates[0]
   );
 }
 

@@ -40,7 +40,7 @@ bentuk request, dan bentuk respons.
     "code": "VALIDATION_ERROR",
     "message": "Data yang dikirim tidak valid",
     "details": [
-      { "field": "identifier", "message": "identifier should not be empty" }
+      { "field": "identifier", "message": "Email/username minimal 1 karakter" }
     ]
   }
 }
@@ -64,6 +64,27 @@ bentuk request, dan bentuk respons.
 Kode domain yang sering muncul: `invalid_credentials`, `account_inactive`,
 `already_registered`, `schedule_conflict`, `tutor_unavailable`, `already_sent`,
 `no_match`, `already_filled`, `not_started`, `already_processed`.
+
+### Bentuk `details` per kode
+
+Kode `snake_case` dipakai frontend untuk mengenali penyebab konflik; bentuk
+`details`-nya tetap dan boleh dibaca langsung (temuan #5).
+
+| `code` | `details` | Arti |
+| --- | --- | --- |
+| `VALIDATION_ERROR` | `[{ field, message }]` | Satu entri per field DTO yang gagal. `field` memakai nama field (nested: `timing.kind`), `message` berbahasa Indonesia (temuan #6). |
+| `schedule_conflict` | `{ conflict: { with: "tutor" \| "wali", subject, name, day, start, end } }` | Sesi yang sudah terisi pada jam tujuan, termasuk bentrok dengan pasangan lain. |
+| `tutor_unavailable` | `{ tutor: { id, name } }` | Slot tutor sudah terisi sebelum penawaran dikirim. |
+| `already_sent` | `{ offerId }` | Penawaran untuk pendaftaran + tutor tersebut sudah ada dan belum ditolak. |
+| `already_processed` | `{ requestId }` pada pengajuan jadwal; kosong pada presensi/pendaftaran | Aksi tidak boleh diulang pada status saat ini. |
+| `schedule_template_invalid` | `{ variables }` | Variabel template notifikasi yang tidak dikenal. |
+| `duplicate_field` | `{ field }` | Field unik (mis. `email`) sudah dipakai data lain. |
+| `account_inactive` | kosong | Akun dinonaktifkan pengelola. |
+| `no_match` | kosong | Belum ada tutor terpilih untuk pendaftaran. |
+| `not_started` | kosong | Sesi belum dimulai sehingga belum bisa diisi/diubah. |
+| `already_filled` | kosong | Presensi sesi tersebut sudah diisi. |
+| `invalid_credentials` | kosong | Email/username atau kata sandi salah. |
+| `THROTTLE` | kosong | Lebih dari 20 percobaan login per 15 menit. Hanya berlaku pada `POST /auth/login`. |
 
 **Tanggal** dikirim sebagai ISO-8601 UTC; frontend menampilkannya dalam zona
 Asia/Jakarta. **Uang** berupa integer rupiah (tanpa desimal).
@@ -169,6 +190,7 @@ untuk memilih anak saat wali memiliki lebih dari satu siswa.
   "activeStudentId": "s-aisyah",
   "nextSession": {
     "id": "cmwx3rvum000z...",
+    "routineId": "ps-pr-aisyah-ipa",
     "subject": "IPA",
     "start": "2026-11-27T09:00:00.000Z",
     "end": "2026-11-27T10:30:00.000Z",
@@ -185,12 +207,24 @@ untuk memilih anak saat wali memiliki lebih dari satu siswa.
       "title": "1 sesi perlu divalidasi",
       "description": "Matematika · Aisyah Putri",
       "count": 1,
+      "actionLabel": "Validasi",
       "to": "/wali/absensi"
+    },
+    {
+      "id": "tagihan",
+      "icon": "wallet",
+      "title": "Bayar tagihan",
+      "description": "2 tagihan",
+      "highlight": "1 lewat jatuh tempo",
+      "urgent": true,
+      "amount": 300000,
+      "to": "/wali/tagihan"
     }
   ],
   "weekSchedule": [
     {
       "id": "cmwx3rvri000d...",
+      "routineId": "ps-pr-aisyah-matematika",
       "subject": "Matematika",
       "start": "2026-11-26T09:00:00.000Z",
       "end": "2026-11-26T10:30:00.000Z",
@@ -209,6 +243,12 @@ untuk memilih anak saat wali memiliki lebih dari satu siswa.
   "unreadNotifications": 3
 }
 ```
+
+`routineId` menunjuk ID sesi rutin (`PairSession`) untuk tautan "Ajukan
+perubahan", juga saat sesi berikutnya di luar 7 hari. `nextSession` tidak
+diulang di `weekSchedule` (temuan #40a/b). Tugas "Perlu tindakan" membawa
+`actionLabel`, `highlight`, `urgent`, dan `primary` sesuai kebutuhan tampilan;
+jumlah "lewat jatuh tempo" tidak lagi ditulis di `description` (temuan #40c).
 
 ### 3.2 Profil & Akun
 
@@ -522,6 +562,15 @@ Field `objection`/`review`/`validatedAt`/`cancelReason` hanya muncul bila releva
 ```
 
 `rating` integer 1–5.
+
+Ketiga aksi memeriksa status presensi (temuan #28):
+
+- `setujui`/`keberatan` hanya saat `belum_divalidasi`, selain itu `409 already_processed`.
+- `ulasan` hanya saat `sudah_divalidasi` dan belum pernah diulas, selain itu `409 already_processed`.
+- Keberatan baru mengosongkan hasil tinjauan lama (`objectionCorrected`/`objectionNote`/`validatedAt`).
+
+`GET /wali/presensi/:id` untuk sesi milik wali lain mengembalikan `404
+NOT_FOUND` (bukan `403`) agar keberadaan ID tidak terbuka.
 
 ### 3.6 Riwayat Les
 
@@ -925,8 +974,12 @@ Dengan `STORAGE_DRIVER=s3`, `url` berupa URL publik/presigned.
 ```json
 {
   "id": "cmwx3rvum000z...",
+  "routineId": "ps-pr-aisyah-ipa",
   "subject": "IPA",
-  "student": { "name": "Aisyah Putri", "grade": "8", "level": "SMP" },
+  "grade": "Kelas 8 SMP",
+  "address": "Jl. Trunojoyo No. 12, Bangkalan",
+  "shortAddress": "Jl. Trunojoyo No. 12",
+  "student": { "name": "Aisyah Putri", "grade": "Kelas 8 SMP" },
   "start": "2026-11-27T09:00:00.000Z",
   "end": "2026-11-27T10:30:00.000Z",
   "record": null,
@@ -935,8 +988,14 @@ Dengan `STORAGE_DRIVER=s3`, `url` berupa URL publik/presigned.
 }
 ```
 
-`POST /tutor/pengajuan-jadwal` — body sama dengan wali
-(`routineId`, `scope`, `day`, `startTime`, `reason`).
+`routineId` adalah ID sesi rutin (`PairSession`), bukan ID pasangan — sama
+dengan item di `GET /tutor/jadwal` (temuan #23).
+
+`POST /tutor/pengajuan-jadwal` — body sama dengan wali, tetapi menerima
+`sessionId` (ID `PairSession`) **atau** `routineId` lama (ID pasangan, tetap
+didukung). `effectiveDate` dihitung dari sesi asal berikutnya, bukan hari
+tujuan, dan pengajuan ganda untuk sesi yang sama ditolak `409
+already_processed` dengan `details.requestId` (temuan #25).
 
 ### 4.6 Notifikasi (tutor)
 
@@ -1017,8 +1076,16 @@ Semua endpoint memerlukan role `pengelola`.
 | --- | --- | --- |
 | GET | `/pengelola/pendaftaran?status=&q=&level=` | Daftar + hitungan per status |
 | GET | `/pengelola/pendaftaran/:id` | Detail |
+| PUT | `/pengelola/pendaftaran/:id` | Perbaiki data sebelum verifikasi (temuan #18) |
 | POST | `/pengelola/pendaftaran/:id/verifikasi` | Verifikasi |
 | POST | `/pengelola/pendaftaran/:id/tolak` | Tolak |
+
+`PUT /pengelola/pendaftaran/:id` hanya diterima saat status
+`menunggu_verifikasi`; setelah diverifikasi data terkunci dan endpoint
+mengembalikan `409 already_processed`. Semua field opsional, hanya yang dikirim
+yang diubah (`studentName`, `grade` seperti `"6 SD"`, `school`, `address`,
+`parentName`, `parentPhone`, `subjects`, `days`, `startTime`, `frequency`,
+`notes`). Respons sama dengan `GET /pengelola/pendaftaran/:id`.
 
 `GET /pengelola/pendaftaran`:
 
@@ -1120,6 +1187,8 @@ Skor dihitung dari kecocokan mapel (40%), ketersediaan hari/jam (30%), jarak
 (hingga 20 poin), dan rating tutor. Jarak memakai Haversine bila koordinat
 tersedia; jika tidak, memakai `defaultDistanceKm`/override per pendaftaran.
 Kandidat yang sama sekali tidak mengajar mapel diminta tidak ditampilkan.
+Hari yang jamnya sudah terisi pasangan aktif ditandai `met: false` dengan label
+seperti `"Rabu 16.00 sudah terisi"`, dan tetap dihitung pada skor (temuan #19).
 
 `POST /pengelola/pencocokan/:id`:
 
@@ -1190,6 +1259,12 @@ Penolakan menambahkan:
 ```json
 { "decline": { "reason": "jadwal_bentrok", "note": "…" } }
 ```
+
+`POST /pengelola/penawaran` menolak lebih awal bila pendaftaran belum punya
+tutor terpilih (`409 no_match`) atau penawaran untuk pendaftaran + tutor yang
+sama sudah ada dan belum ditolak (`409 already_sent` + `details.offerId`,
+temuan #21). Slot tutor yang ternyata sudah terisi tetap ditolak `409
+tutor_unavailable`.
 
 `POST /pengelola/penawaran`:
 
@@ -1389,6 +1464,14 @@ Catatan: `draft` bebas berisi `pairId`/`offerId` (dan metadata lain dari draf);
   ]
 }
 ```
+
+Setiap item `objections` adalah bentuk sesi tutor (bagian 4.2) **plus**
+`tutor: { name, initials }` dari `pair.tutor.user.name`, karena pengelola
+melihat presensi semua tutor (temuan #31). Bentuk yang sama dipakai
+`GET/POST /pengelola/presensi/:id/keberatan`.
+
+`GET /pengelola/presensi/:id/keberatan` mengembalikan `404 NOT_FOUND` bila sesi
+tersebut tidak sedang berstatus `keberatan` (temuan #32a).
 
 `POST /pengelola/presensi/final`:
 
@@ -1654,7 +1737,15 @@ ditolak `409 active_schedule` bila masih ada jadwal les aktif:
 ```
 
 `POST /pengelola/tutor` membuat akun login tutor dengan password sementara
-(default `pintara123`) yang **tidak pernah dikembalikan** API.
+(default `pintara123`) yang **tidak pernah dikembalikan** API. `email` wajib
+karena password sementara dikirim ke email tutor (temuan #8); body tanpa
+`email` ditolak `422 VALIDATION_ERROR`.
+
+**Nomor pendaftaran (#14) dan nomor transaksi (#33).** Nomor pendaftaran
+dibentuk `REG-<tahun>-<urut>` dan nomor transaksi `TRX-<YYYYMMDD>-<urut>`,
+selalu nomor berikutnya yang belum dipakai (bukan `count()`), sehingga aman
+dari balapan maupun data seed. `PaymentTransaction.externalId` unik, jadi
+`GET /wali/pembayaran/:trxId` hanya bisa menunjuk satu transaksi.
 
 ### 5.11 Manajemen Akun
 
@@ -1924,9 +2015,12 @@ Template memakai `{variabel}`. Variabel yang tidak ada di `variables` ditolak
 `422 VALIDATION_ERROR` dengan `details.variables`.
 
 `channel`: `whatsapp` | `email` | `aplikasi`.
-`timing`: `{ "kind": "sebelum_sesi", "hoursBefore": 24 }` |
-`{ "kind": "setelah_sesi", "daysAfter": 1, "time": "08.00", "maxRepeat": 3 }` |
-`{ "kind": "kejadian" }`.
+`timing` divalidasi per `kind` (temuan #39a) dan bentuk yang salah ditolak
+`422 VALIDATION_ERROR`:
+
+- `{ "kind": "sebelum_sesi", "hoursBefore": 1–72 }` — `hoursBefore` wajib.
+- `{ "kind": "setelah_sesi", "daysAfter": 1–30, "time": "HH.mm", "maxRepeat": 1–10 }` — ketiganya wajib, `time` berformat `HH.mm` 24 jam.
+- `{ "kind": "kejadian" }` — tanpa field tambahan.
 
 ### 5.15 Riwayat Notifikasi
 
@@ -1973,6 +2067,11 @@ Template memakai `{variabel}`. Variabel yang tidak ada di `variables` ditolak
 
 `POST /pengelola/riwayat-notifikasi/kirim-ulang` body
 `{ "jenis"?: "...", "periode"?: "bulan-ini" }` → `{ "sent": ["Sari Wulandari"], "stillFailed": 1 }`.
+
+Penyaringan `periode` memakai `resentAt ?? sentAt`, sama dengan dasar periode
+pada daftar (temuan #39c). Pengiriman masih **simulasi**: status log diubah
+menjadi `terkirim` tanpa benar-benar mengirim pesan ke penyedia (lihat #39b di
+laporan integrasi).
 
 ---
 

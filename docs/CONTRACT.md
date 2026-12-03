@@ -84,6 +84,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | pengelola | `GET /pengelola/lainnya` | ✅ | |
 | pengelola | `GET /pengelola/pendaftaran` | ✅ | query `status`, `q`, `level` |
 | pengelola | `GET /pengelola/pendaftaran/${id}` | ✅ | |
+| pengelola | `PUT /pengelola/pendaftaran/${id}` | ✅ | perbaiki sebelum verifikasi (#18) |
 | pengelola | `POST /pengelola/pendaftaran/${id}/verifikasi` | ✅ | |
 | pengelola | `POST /pengelola/pendaftaran/${id}/tolak` | ✅ | |
 | pengelola | `GET /pengelola/pencocokan` | ✅ | |
@@ -179,7 +180,7 @@ Alias notifikasi: `POST .../notifikasi/:id/read` dan
 | --- | --- | --- |
 | `TutorDashboard` | `GET /tutor/dashboard` | `{ tutor, nextSession, tasks, upcoming, recap }` |
 | `TutorAccount` | `GET /tutor/akun` | `{ name, initials, role, email, teaching, lbbContact, appVersion }` |
-| `TutorSession` | `/tutor/presensi*`, `/tutor/jadwal/:id` | `{ id, subject, student:{name,parentName,parentSalutation}, start, end, record }` |
+| `TutorSession` | `/tutor/presensi*`, `/tutor/jadwal/:id` | `{ id, subject, student:{name,parentName,parentSalutation}, start, end, record, tutor?:{name,initials} }` |
 | `TutorSessionList` | `GET /tutor/presensi` | `{ toFill, laterToday, filled }` |
 | `AttendanceStatusOverview` | `GET /tutor/presensi/status` | `{ months, month, total, disputed, waiting, notCollected, verified }` |
 | `AttendanceRecord` | di dalam `record` | `{ held, actualStart, actualEnd, studentPresent, topic, notes, attachment, submittedAt, validation, … }` |
@@ -187,8 +188,8 @@ Alias notifikasi: `POST .../notifikasi/:id/read` dan
 | `TutorHistory` | `GET /tutor/riwayat` | `{ months, month, students, student, sessions, summary }` |
 | `TutorSchedule` | `GET /tutor/jadwal` | `{ week, weeks, days, freeDays }` |
 | `TutorScheduleDay` | di dalam `days` | `{ date, sessions }` |
-| `TutorScheduleSession` | di dalam `sessions` | `{ id, routineId, subject, start, end, studentName, address, status }` |
-| `TutorScheduleDetail` | `GET /tutor/jadwal/:id` | `{ id, subject, student, start, end, record, parent, previous }` |
+| `TutorScheduleSession` | di dalam `sessions` | `{ id, routineId, subject, start, end, student:{name,grade}, address, shortAddress }` |
+| `TutorScheduleDetail` | `GET /tutor/jadwal/:id` | `{ id, routineId, subject, grade, address, shortAddress, student, start, end, record, parent, previous }` |
 | `TutorNotification` / `TutorNotificationKind` | `GET /tutor/notifikasi` | bentuk `AppNotification`, `kind` string |
 
 `ValidationStatus`: `belum_divalidasi` | `sudah_divalidasi` | `keberatan`.
@@ -325,6 +326,39 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
     (`VALIDATION_ERROR`, `NOT_FOUND`, `FORBIDDEN`, …) dan `snake_case` untuk
     kode yang dibaca frontend by name (`active_schedule`, `schedule_conflict`,
     …). Frontend memetakan error umum dari status HTTP, jadi konvensi ini aman.
+18. **Bentuk `details`.** Setiap kode error punya bentuk `details` tetap dan
+    didokumentasikan di `docs/API.md` (bagian "Bentuk `details` per kode"):
+    validasi `[{ field, message }]`, konflik objek (`{ conflict }`,
+    `{ offerId }`, `{ requestId }`, `{ variables }`, `{ field }`, `{ schedules }`).
+19. **Pesan validasi.** Pesan `details[].message` berbahasa Indonesia dan memakai
+    label field yang mudah dibaca; `field` tetap nama field DTO (nested:
+    `timing.kind`) agar `applyFieldErrors` frontend tetap cocok.
+20. **Nomor urut.** Nomor pendaftaran (`REG-<tahun>-<urut>`) dan nomor transaksi
+    (`TRX-<YYYYMMDD>-<urut>`) memakai nomor berikutnya yang belum dipakai, bukan
+    `count()`, dengan `P2002` retry; `PaymentTransaction.externalId` unik.
+21. **Status presensi.** `setujui`/`keberatan` hanya saat `belum_divalidasi`,
+    `ulasan` hanya saat `sudah_divalidasi` dan belum pernah diulas; selain itu
+    `409 already_processed`. Sesi milik wali lain → `404` (bukan `403`).
+22. **Perbaiki pendaftaran.** `PUT /pengelola/pendaftaran/:id` hanya saat
+    `menunggu_verifikasi`; field opsional, `grade` menerima `"6 SD"`.
+23. **Jadwal tutor.** `routineId` di item `GET /tutor/jadwal` dan detail
+    `GET /tutor/jadwal/:id` adalah ID sesi rutin (`PairSession`), bukan ID
+    pasangan. `POST /tutor/pengajuan-jadwal` menerima `sessionId` baru maupun
+    `routineId` lama, menghitung `effectiveDate` dari sesi asal, dan menolak
+    pengajuan ganda `409 already_processed` + `details.requestId`.
+24. **Dashboard.** `routineId` tersedia di `nextSession`/`weekSchedule` (wali) dan
+    `nextSession` (tutor); sesi yang sudah jadi `nextSession` tidak diulang;
+    tugas membawa `actionLabel`/`highlight`/`urgent`/`primary`. Dashboard
+    pengelola hanya menghitung pasangan aktif dan sesi tidak dibatalkan.
+25. **Pengaturan notifikasi.** `timing` divalidasi per `kind` (`hoursBefore` 1–72
+    untuk `sebelum_sesi`; `daysAfter`/`time`/`maxRepeat` untuk `setelah_sesi`).
+    Kirim ulang semua menyaring periode dari `resentAt ?? sentAt`; `status` tidak
+    lagi diterima di `ResendAllDto`. Pengiriman masih simulasi.
+26. **Tutor baru.** `email` wajib pada `POST/PUT /pengelola/tutor` karena
+    password sementara dikirim ke email.
+27. **Notifikasi `kind`.** Nilai `kind` selalu salah satu daftar peran penerima
+    (wali, tutor, pengelola); jenis di luar itu tampil dengan ikon lonceng.
+    Seed sudah disesuaikan.
 
 ## Ringkasan Parity
 

@@ -3,13 +3,17 @@ import {
   IsArray,
   IsBoolean,
   IsIn,
+  IsInt,
   IsNumber,
   IsObject,
   IsOptional,
   IsString,
+  Matches,
+  Max,
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -67,6 +71,20 @@ export class PayHonorDto {
   @Type(() => Number) @IsNumber() @Min(1) amount!: number;
 }
 
+export class RegistrationEditDto {
+  @IsString() @IsOptional() studentName?: string;
+  @IsString() @IsOptional() grade?: string;
+  @IsString() @IsOptional() school?: string;
+  @IsString() @IsOptional() address?: string;
+  @IsString() @IsOptional() parentName?: string;
+  @IsString() @IsOptional() parentPhone?: string;
+  @IsArray() @IsString({ each: true }) @IsOptional() subjects?: string[];
+  @IsArray() @IsString({ each: true }) @IsOptional() days?: string[];
+  @IsString() @IsOptional() startTime?: string;
+  @IsString() @IsOptional() frequency?: string;
+  @IsString() @IsOptional() notes?: string;
+}
+
 export class StatusDto {
   @IsIn(['aktif', 'nonaktif']) status!: 'aktif' | 'nonaktif';
 }
@@ -74,7 +92,8 @@ export class StatusDto {
 export class TutorInputDto {
   @IsString() @MinLength(1) name!: string;
   @IsString() @IsOptional() phone?: string;
-  @IsString() @IsOptional() email?: string;
+  // Temuan #8: password sementara dikirim lewat email, jadi email wajib.
+  @IsString() @MinLength(1) email!: string;
   @IsString() @IsOptional() education?: string;
   @IsArray() @IsString({ each: true }) subjects!: string[];
   @IsArray() @IsString({ each: true }) levels!: string[];
@@ -115,15 +134,42 @@ export class ReportDto {
   @IsIn(['pdf', 'xlsx']) format!: 'pdf' | 'xlsx';
 }
 
+export class SettingTimingDto {
+  @IsIn(['sebelum_sesi', 'setelah_sesi', 'kejadian']) kind!: string;
+  // Temuan #39a: tiap bentuk `timing` punya field wajibnya sendiri.
+  // sebelum_sesi: hoursBefore 1–72 jam.
+  @ValidateIf((dto: SettingTimingDto) => dto.kind === 'sebelum_sesi')
+  @Type(() => Number) @IsInt({ message: 'hoursBefore wajib diisi angka 1–72' })
+  @Min(1, { message: 'hoursBefore wajib diisi angka 1–72' })
+  @Max(72, { message: 'hoursBefore wajib diisi angka 1–72' })
+  hoursBefore?: number;
+  // setelah_sesi: daysAfter, time HH.mm, maxRepeat.
+  @ValidateIf((dto: SettingTimingDto) => dto.kind === 'setelah_sesi')
+  @Type(() => Number) @IsInt({ message: 'daysAfter wajib diisi angka ≥ 1' })
+  @Min(1, { message: 'daysAfter wajib diisi angka ≥ 1' })
+  @Max(30, { message: 'daysAfter maksimal 30' })
+  daysAfter?: number;
+  @ValidateIf((dto: SettingTimingDto) => dto.kind === 'setelah_sesi')
+  @Matches(/^([01]\d|2[0-3])\.[0-5]\d$/, {
+    message: 'time wajib berformat HH.mm',
+  })
+  time?: string;
+  @ValidateIf((dto: SettingTimingDto) => dto.kind === 'setelah_sesi')
+  @Type(() => Number) @IsInt({ message: 'maxRepeat wajib diisi angka ≥ 1' })
+  @Min(1, { message: 'maxRepeat wajib diisi angka ≥ 1' })
+  @Max(10, { message: 'maxRepeat maksimal 10' })
+  maxRepeat?: number;
+}
+
 export class SettingInputDto {
   @IsOptional() @IsBoolean() enabled?: boolean;
   @IsOptional() @IsIn(['whatsapp', 'email', 'aplikasi']) channel?: string;
-  @IsOptional() @IsObject() timing?: Record<string, any>;
+  @IsOptional() @ValidateNested() @Type(() => SettingTimingDto)
+  timing?: SettingTimingDto;
   @IsOptional() @IsString() @MaxLength(500) template?: string;
 }
 
 export class ResendAllDto {
-  @IsOptional() @IsIn(['terkirim', 'gagal']) status?: 'terkirim' | 'gagal';
   @IsOptional() @IsString() jenis?: string;
   @IsOptional()
   @IsIn(['hari-ini', '7-hari', 'bulan-ini', 'bulan-lalu'])

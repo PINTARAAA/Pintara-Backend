@@ -199,6 +199,32 @@ describe('Wali', () => {
     assert.ok(Array.isArray(state.waliDashboard.tasks));
   });
 
+  it('dashboard wali: routineId & bebas sesi dobel (temuan #40a/b)', () => {
+    const dashboard = state.waliDashboard;
+    if (dashboard.nextSession) {
+      hasKeys(dashboard.nextSession, ['id', 'routineId', 'subject', 'start', 'end', 'tutor']);
+      assert.equal(typeof dashboard.nextSession.routineId, 'string');
+    }
+    for (const lesson of dashboard.weekSchedule ?? []) {
+      hasKeys(lesson, ['id', 'routineId', 'subject', 'start', 'end', 'tutorName']);
+      assert.equal(typeof lesson.routineId, 'string');
+      if (dashboard.nextSession) {
+        assert.notEqual(lesson.id, dashboard.nextSession.id, 'sesi dobel di weekSchedule');
+      }
+    }
+    const billTask = (dashboard.tasks ?? []).find((task) => task.id === 'tagihan');
+    if (billTask) {
+      assert.ok(!billTask.description.includes('lewat jatuh tempo'));
+      const overdue = billTask.highlight;
+      if (overdue !== undefined) {
+        assert.match(overdue, /^\d+ lewat jatuh tempo$/);
+        assert.equal(billTask.urgent, true);
+      }
+    }
+    const validationTask = (dashboard.tasks ?? []).find((task) => task.id === 'validasi');
+    if (validationTask) assert.equal(validationTask.actionLabel, 'Validasi');
+  });
+
   it('GET /wali/profil dan /wali/akun', async () => {
     const profil = await api('/wali/profil', { token: state.wali.token });
     assert.equal(profil.status, 200);
@@ -238,6 +264,49 @@ describe('Wali', () => {
     assert.equal(status, 200);
     hasKeys(json, ['pending', 'history', 'multipleStudents', 'unreadNotifications']);
     assert.ok(Array.isArray(json.pending));
+  });
+
+  it('presensi: setujui/keberatan/ulasan memeriksa status (temuan #28)', async () => {
+    const overview = await api('/wali/presensi', { token: state.wali.token });
+    const pending = overview.json.pending?.[0];
+    assert.ok(pending?.id, 'seed tidak memiliki presensi menunggu validasi');
+
+    const approve = await api(`/wali/presensi/${pending.id}/setujui`, {
+      method: 'POST',
+      token: state.wali.token,
+    });
+    assert.equal(approve.status, 200, JSON.stringify(approve.json));
+    assert.equal(approve.json.status, 'sudah_divalidasi');
+
+    const twice = await api(`/wali/presensi/${pending.id}/setujui`, {
+      method: 'POST',
+      token: state.wali.token,
+    });
+    assert.equal(twice.status, 409);
+    assert.equal(twice.json.error.code, 'already_processed');
+
+    const objection = await api(`/wali/presensi/${pending.id}/keberatan`, {
+      method: 'POST',
+      token: state.wali.token,
+      body: { reason: 'Sudah divalidasi' },
+    });
+    assert.equal(objection.status, 409);
+    assert.equal(objection.json.error.code, 'already_processed');
+
+    const review = await api(`/wali/presensi/${pending.id}/ulasan`, {
+      method: 'POST',
+      token: state.wali.token,
+      body: { rating: 5, comment: 'Bagus' },
+    });
+    assert.equal(review.status, 200, JSON.stringify(review.json));
+
+    const reviewAgain = await api(`/wali/presensi/${pending.id}/ulasan`, {
+      method: 'POST',
+      token: state.wali.token,
+      body: { rating: 4, comment: 'Ulang' },
+    });
+    assert.equal(reviewAgain.status, 409);
+    assert.equal(reviewAgain.json.error.code, 'already_processed');
   });
 
   it('GET /wali/riwayat-les (default dan bulan eksplisit)', async () => {
@@ -291,11 +360,29 @@ describe('Wali', () => {
     assert.equal(result.json.bill.paid, bill.paid, 'tagihan tidak boleh berubah saat gagal');
     assert.equal(result.json.payment.amount, nominal);
 
+    // Temuan #33: nomor transaksi unik berformat TRX-YYYYMMDD-NNNN.
+    assert.match(result.json.payment.id, /^TRX-\d{8}-\d{4}$/);
+
     const detail = await api(`/wali/pembayaran/${result.json.payment.id}`, {
       token: state.wali.token,
     });
     assert.equal(detail.status, 200);
     assert.equal(detail.json.payment.id, result.json.payment.id);
+
+    // Nomor yang sama dipakai dua kali tidak boleh menunjuk transaksi lain.
+    const second = await api(`/wali/tagihan/${bill.id}/bayar`, {
+      method: 'POST',
+      token: state.wali.token,
+      body: { nominal, simulateFailure: true },
+    });
+    assert.equal(second.status, 200);
+    assert.notEqual(second.json.payment.id, result.json.payment.id);
+    const lookup = await api(`/wali/pembayaran/${second.json.payment.id}`, {
+      token: state.wali.token,
+    });
+    assert.equal(lookup.status, 200);
+    assert.equal(lookup.json.payment.id, second.json.payment.id);
+    assert.equal(lookup.json.payment.amount, second.json.payment.amount);
   });
 
   it('GET /wali/notifikasi', () => {
@@ -427,6 +514,69 @@ describe('Tutor', () => {
     hasKeys(jadwal.json, ['id', 'subject', 'student', 'start', 'end', 'parent']);
   });
 
+  it('jadwal tutor: routineId = PairSession & detail lengkap (temuan #23/#25)', async () => {
+    const sessions = (state.tutorSchedule.days ?? []).flatMap((day) => day.sessions);
+    assert.ok(sessions.length, 'seed tidak memiliki sesi jadwal tutor');
+    const item = sessions[0];
+    assert.equal(typeof item.routineId, 'string');
+    assert.notEqual(item.routineId, item.id, 'routineId harus ID sesi rutin, bukan ID sesi les');
+
+    const detail = await api(`/tutor/jadwal/${item.id}`, { token: state.tutor.token });
+    assert.equal(detail.status, 200);
+    hasKeys(detail.json, ['routineId', 'grade', 'address', 'shortAddress', 'student']);
+    assert.equal(detail.json.routineId, item.routineId);
+    assert.equal(typeof detail.json.student.grade, 'string');
+  });
+
+  it('POST /tutor/pengajuan-jadwal memakai sessionId & menolak ganda (temuan #25)', async () => {
+    const sessions = (state.tutorSchedule.days ?? []).flatMap((day) => day.sessions);
+    const item = sessions.find((session) => session.routineId !== session.id) ?? sessions[0];
+    assert.ok(item?.routineId, 'seed tidak memiliki sesi rutin');
+
+    const body = {
+      sessionId: item.routineId,
+      scope: 'sekali',
+      day: 'Sabtu',
+      startTime: '13.00',
+      reason: 'Uji e2e sesi tertentu',
+    };
+    const created = await api('/tutor/pengajuan-jadwal', {
+      method: 'POST',
+      token: state.tutor.token,
+      body,
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    hasKeys(created.json, ['id', 'routineId', 'status', 'from', 'to', 'effectiveDate']);
+    assert.equal(created.json.routineId, item.routineId);
+    assert.equal(created.json.status, 'ditinjau_pengelola');
+    // Sesi asal tetap sesi rutin yang dipilih, bukan mapel pertama pasangan.
+    assert.equal(created.json.subject, item.subject);
+
+    const duplicate = await api('/tutor/pengajuan-jadwal', {
+      method: 'POST',
+      token: state.tutor.token,
+      body: { ...body, day: 'Minggu', startTime: '14.00' },
+    });
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.json.error.code, 'already_processed');
+    assert.equal(duplicate.json.error.details.requestId, created.json.id);
+  });
+
+  it('dashboard tutor: upcoming bebas sesi dobel & tugas punya actionLabel (temuan #40)', () => {
+    const dashboard = state.tutorDashboard;
+    if (dashboard.nextSession) {
+      assert.equal(typeof dashboard.nextSession.routineId, 'string');
+      for (const lesson of dashboard.upcoming ?? []) {
+        assert.notEqual(lesson.id, dashboard.nextSession.id, 'sesi dobel di upcoming');
+      }
+    }
+    for (const task of dashboard.tasks ?? []) {
+      if (task.actionLabel !== undefined) {
+        assert.equal(typeof task.actionLabel, 'string');
+      }
+    }
+  });
+
   it('GET /tutor/riwayat', async () => {
     const { status, json } = await api('/tutor/riwayat', { token: state.tutor.token });
     assert.equal(status, 200);
@@ -456,6 +606,45 @@ describe('Pengelola', () => {
       'invoices',
       'dueDate',
     ]);
+  });
+
+  it('PUT /pengelola/pendaftaran/:id memperbaiki data (temuan #18)', async () => {
+    const pending = state.registrations.items.find((item) => item.status === 'menunggu_verifikasi') ??
+      (await api('/pengelola/pendaftaran?status=menunggu_verifikasi', {
+        token: state.pengelola.token,
+      })).json.items?.[0];
+    assert.ok(pending?.id, 'seed tidak memiliki pendaftaran menunggu verifikasi');
+
+    const edited = await api(`/pengelola/pendaftaran/${pending.id}`, {
+      method: 'PUT',
+      token: state.pengelola.token,
+      body: {
+        studentName: 'Nama Diperbaiki',
+        grade: '6 SD',
+        subjects: ['Matematika', 'IPA'],
+        frequency: '2',
+        notes: 'Diperbaiki pengelola',
+      },
+    });
+    assert.equal(edited.status, 200, JSON.stringify(edited.json));
+    hasKeys(edited.json, ['id', 'number', 'student', 'needs', 'status']);
+    assert.equal(edited.json.student.name, 'Nama Diperbaiki');
+    assert.equal(edited.json.student.grade, '6');
+    assert.equal(edited.json.student.level, 'SD');
+    assert.equal(edited.json.needs.perWeek, 2);
+    assert.deepEqual(edited.json.needs.subjects, ['Matematika', 'IPA']);
+
+    // Setelah diverifikasi, data terkunci.
+    const verified = state.registrations.items.find((item) => item.status === 'terverifikasi');
+    if (verified) {
+      const locked = await api(`/pengelola/pendaftaran/${verified.id}`, {
+        method: 'PUT',
+        token: state.pengelola.token,
+        body: { studentName: 'Tidak Boleh' },
+      });
+      assert.equal(locked.status, 409);
+      assert.equal(locked.json.error.code, 'already_processed');
+    }
   });
 
   it('GET /pengelola/lainnya', async () => {
@@ -620,7 +809,9 @@ describe('Pengelola', () => {
         { token: state.pengelola.token },
       );
       assert.equal(objection.status, 200);
-      hasKeys(objection.json, ['id', 'subject', 'student', 'record']);
+      hasKeys(objection.json, ['id', 'subject', 'student', 'record', 'tutor']);
+      assert.equal(typeof objection.json.tutor.name, 'string');
+      assert.ok(objection.json.tutor.name.length > 0);
     }
   });
 
@@ -743,6 +934,16 @@ describe('Pengelola · Data Master', () => {
     });
     assert.ok([200, 201].includes(created.status), JSON.stringify(created.json));
     hasKeys(created.json, ['id', 'name', 'subjects', 'rate', 'status']);
+
+    // Temuan #8: email wajib karena password sementara dikirim ke email.
+    const { email: _email, ...withoutEmail } = body;
+    const missingEmail = await api('/pengelola/tutor', {
+      method: 'POST',
+      token: state.pengelola.token,
+      body: { ...withoutEmail, name: `Tutor Tanpa Email ${stamp}` },
+    });
+    assert.equal(missingEmail.status, 422);
+    assert.equal(missingEmail.json.error.code, 'VALIDATION_ERROR');
     const id = created.json.id;
 
     const updated = await api(`/pengelola/tutor/${id}`, {
@@ -1146,6 +1347,37 @@ describe('Pengelola · Pengaturan & Riwayat Notifikasi', () => {
     });
     assert.equal(ok.status, 200);
     assert.equal(ok.json.template, setting.template);
+  });
+
+  it('PUT pengaturan notifikasi memvalidasi bentuk timing (temuan #39a)', async () => {
+    const list = await api('/pengelola/pengaturan-notifikasi', {
+      token: state.pengelola.token,
+    });
+    const setting = list.json?.[0];
+    if (!setting) return;
+
+    const missing = await api(`/pengelola/pengaturan-notifikasi/${setting.id}`, {
+      method: 'PUT',
+      token: state.pengelola.token,
+      body: { timing: { kind: 'sebelum_sesi' } },
+    });
+    assert.equal(missing.status, 422);
+    assert.equal(missing.json.error.code, 'VALIDATION_ERROR');
+
+    const badTime = await api(`/pengelola/pengaturan-notifikasi/${setting.id}`, {
+      method: 'PUT',
+      token: state.pengelola.token,
+      body: { timing: { kind: 'setelah_sesi', daysAfter: 1, time: '25.99', maxRepeat: 2 } },
+    });
+    assert.equal(badTime.status, 422);
+
+    const ok = await api(`/pengelola/pengaturan-notifikasi/${setting.id}`, {
+      method: 'PUT',
+      token: state.pengelola.token,
+      body: { timing: { kind: 'sebelum_sesi', hoursBefore: 3 } },
+    });
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    assert.equal(ok.json.timing.hoursBefore, 3);
   });
 
   it('GET /pengelola/riwayat-notifikasi + detail', async () => {

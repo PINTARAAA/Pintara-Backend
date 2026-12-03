@@ -12,6 +12,7 @@ import { ApiException } from '../../common/errors';
 import {
   addDays,
   dayName,
+  findRoutine,
   initials,
   isSameDay,
   monthEnd,
@@ -38,6 +39,7 @@ export class TutorService {
       include: {
         student: { include: { parent: true } },
         tutor: { include: { user: true } },
+        sessions: true,
       },
     },
   } as const;
@@ -58,7 +60,12 @@ export class TutorService {
       (lesson) => lesson.attendance?.validation === 'keberatan',
     );
     const upcoming = lessons
-      .filter((lesson) => lesson.start > now)
+      .filter(
+        (lesson) =>
+          lesson.start > now &&
+          // Temuan #40b: jangan ulang sesi yang sudah jadi nextSession.
+          lesson.id !== next?.id,
+      )
       .slice(0, 4)
       .map((lesson) => ({
         id: lesson.id,
@@ -94,6 +101,8 @@ export class TutorService {
         icon: 'clipboard',
         title: `Isi presensi ${toFill.length} sesi`,
         description: `${first.subject} · ${first.pair.student.name} · ${first.start.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'short' })}`,
+        actionLabel: 'Isi Presensi',
+        primary: true,
         to: '/tutor/presensi',
       });
     }
@@ -103,6 +112,8 @@ export class TutorService {
         icon: 'alert',
         title: `${disputed.length} presensi dikeberatan wali`,
         description: `${disputed[0].subject} · ${disputed[0].pair.student.name}`,
+        actionLabel: 'Tinjau',
+        urgent: true,
         to: '/tutor/presensi',
       });
     }
@@ -113,6 +124,10 @@ export class TutorService {
       nextSession: next
         ? {
             id: next.id,
+            // Temuan #40a: ID sesi rutin untuk tautan perubahan jadwal.
+            routineId: next.pair.sessions?.find(
+              (session: any) => session.subject === next.subject,
+            )?.id,
             subject: next.subject,
             start: next.start,
             end: next.end,
@@ -286,8 +301,19 @@ export class TutorService {
       include: { attendance: true },
       orderBy: { start: 'desc' },
     });
+    // Temuan #23: detail sesi tutor perlu kelas, alamat, dan routineId (ID
+    // PairSession, bukan ID pasangan) agar tautan "Ajukan perubahan" benar.
+    const routine = findRoutine(session);
     return {
       ...serializeTutorSession(session),
+      routineId: routine?.id,
+      grade: `Kelas ${session.pair.student.grade} ${session.pair.student.level}`,
+      address: session.pair.student.address ?? '',
+      shortAddress: (session.pair.student.address ?? '').split(',')[0],
+      student: {
+        ...serializeTutorSession(session).student,
+        grade: `Kelas ${session.pair.student.grade} ${session.pair.student.level}`,
+      },
       parent: {
         name: parent?.name ?? '',
         phone: parent?.whatsapp ?? '',
@@ -396,7 +422,9 @@ export class TutorService {
         .filter((lesson) => isSameDay(lesson.start, date))
         .map((lesson) => ({
           id: lesson.id,
-          routineId: lesson.pairId,
+          // Temuan #25: `routineId` = ID PairSession (sesi rutin), bukan ID
+          // pasangan, supaya pengajuan perubahan memindah sesi yang benar.
+          routineId: findRoutine(lesson)?.id ?? lesson.pairId,
           subject: lesson.subject,
           start: lesson.start,
           end: lesson.end,
@@ -425,14 +453,54 @@ export class TutorService {
 
   async submitChange(userId: string, dto: TutorChangeDto) {
     const tutor = await this.access.tutorProfile(userId);
+    if (!dto.routineId && !dto.sessionId) {
+      throw ApiException.badRequest('Sesi yang dipindah belum dipilih.');
+    }
+    // Temuan #25: `routineId` dari frontend saat ini adalah ID pasangan
+    // (legacy), sedangkan kontrak yang benar adalah ID PairSession. Terima
+    // keduanya: `sessionId` bila dikirim, lalu `routineId` sebagai ID
+    // PairSession, terakhir sebagai ID pasangan.
     const pair = await this.prisma.pair.findFirst({
-      where: { id: dto.routineId, tutorId: tutor.id },
+      where: {
+        tutorId: tutor.id,
+        ...(dto.sessionId
+          ? { sessions: { some: { id: dto.sessionId } } }
+          : dto.routineId
+            ? { OR: [{ sessions: { some: { id: dto.routineId } } }, { id: dto.routineId }] }
+            : {}),
+      },
       include: { student: { include: { parent: true } }, sessions: true },
     });
     if (!pair) throw ApiException.notFound('Jadwal tidak ditemukan');
+    // Sesi asal: eksplisit bila dipilih, selain itu mapel yang diminta
+    // (frontend boleh mengirim `subject`), terakhir sesi pertama pasangan.
     const routine =
+      pair.sessions.find(
+        (session) => session.id === (dto.sessionId ?? dto.routineId),
+      ) ??
+      (dto.subject
+        ? pair.sessions.find((session) => session.subject === dto.subject)
+        : undefined) ??
       pair.sessions.find((session) => session.subject === pair.subjects[0]) ??
       pair.sessions[0];
+    // Satu pengajuan terbuka per sesi, sama seperti wali.
+    if (routine) {
+      const open = await this.prisma.scheduleChangeRequest.findFirst({
+        where: {
+          tutorId: tutor.id,
+          pairId: pair.id,
+          routineId: routine.id,
+          status: 'ditinjau_pengelola',
+        },
+      });
+      if (open) {
+        throw ApiException.conflict(
+          'already_processed',
+          'Sudah ada pengajuan berjalan untuk sesi ini.',
+          { requestId: open.id },
+        );
+      }
+    }
     const toWeekday = dayIndexFromName(dto.day);
     const fromWeekday = routine?.dayOfWeek ?? toWeekday;
     const fromStartTime = routine?.startTime ?? dto.startTime;
@@ -451,10 +519,8 @@ export class TutorService {
         toWeekday,
         toStartTime: dto.startTime,
         scope: dto.scope,
-        effectiveDate:
-          dto.scope === 'sekali'
-            ? nextSessionDate(toWeekday, dto.startTime)
-            : addDays(nextSessionDate(toWeekday, dto.startTime), 7),
+        // Temuan #25: berlaku mulai sesi asal berikutnya, bukan hari tujuan.
+        effectiveDate: nextSessionDate(fromWeekday, fromStartTime),
         reason: dto.reason.trim(),
       },
       include: {

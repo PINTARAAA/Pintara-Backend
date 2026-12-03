@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { NotificationsService } from '../shared/notifications.service';
@@ -40,6 +41,7 @@ import {
   dayName,
   formatRequestedSchedule,
   formatShortAddress,
+  guessSalutation,
   initials,
   isSameDay,
   monthEnd,
@@ -47,6 +49,7 @@ import {
   monthStart,
   nextDateForDay,
   overlaps,
+  parseGrade,
   startOfDay,
   timeToMinutes,
   toWhatsapp,
@@ -59,6 +62,7 @@ import {
   ManualPaymentDto,
   ObjectionReviewDto,
   PayHonorDto,
+  RegistrationEditDto,
   RejectRegistrationDto,
   ReportDto,
   ResendAllDto,
@@ -101,7 +105,12 @@ export class PengelolaService {
     const [lessons, pendingRegistrations, needTutor, objections, ready, bills, unread] =
       await Promise.all([
         this.prisma.lessonSession.findMany({
-          where: { start: { gte: yesterday, lt: tomorrow } },
+          where: {
+            start: { gte: yesterday, lt: tomorrow },
+            // Temuan #40d: hanya pasangan aktif & sesi yang tidak dibatalkan.
+            pair: { status: 'aktif' },
+            NOT: { attendance: { cancelReason: { not: null } } },
+          },
           include: { attendance: true, pair: { include: { tutor: true } } },
         }),
         this.prisma.registration.count({
@@ -337,6 +346,52 @@ export class PengelolaService {
     return serializePengelolaRegistration(updated);
   }
 
+  /**
+   * Perbaiki data pendaftaran sebelum diverifikasi (temuan #18). Hanya boleh
+   * saat `menunggu_verifikasi`; setelah verifikasi data siswa sudah dikunci.
+   */
+  async editRegistration(id: string, dto: RegistrationEditDto) {
+    const registration = await this.prisma.registration.findUnique({
+      where: { id },
+    });
+    if (!registration) throw ApiException.notFound('Pendaftaran tidak ditemukan');
+    if (registration.status !== 'menunggu_verifikasi') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Pendaftaran sudah diproses',
+      );
+    }
+    const data: Record<string, any> = {};
+    if (dto.studentName !== undefined) {
+      data.studentName = dto.studentName.trim();
+    }
+    if (dto.grade !== undefined) {
+      const [grade, level] = parseGrade(dto.grade);
+      data.grade = grade;
+      data.level = level;
+    }
+    if (dto.school !== undefined) data.school = dto.school;
+    if (dto.address !== undefined) data.address = dto.address;
+    if (dto.parentName !== undefined) {
+      data.parentName = dto.parentName.trim();
+      data.parentSalutation = guessSalutation(dto.parentName);
+    }
+    if (dto.parentPhone !== undefined) data.parentWhatsapp = dto.parentPhone;
+    if (dto.subjects !== undefined) data.subjects = dto.subjects;
+    if (dto.days !== undefined) data.days = dto.days;
+    if (dto.startTime !== undefined) data.startTime = dto.startTime;
+    if (dto.frequency !== undefined) {
+      data.perWeek = Number(dto.frequency) || registration.perWeek;
+    }
+    if (dto.notes !== undefined) data.notes = dto.notes.trim() || null;
+    const updated = await this.prisma.registration.update({
+      where: { id },
+      data,
+      include: this.registrationInclude,
+    });
+    return serializePengelolaRegistration(updated);
+  }
+
   async rejectRegistration(id: string, dto: RejectRegistrationDto) {
     const registration = await this.prisma.registration.findUnique({
       where: { id },
@@ -403,7 +458,7 @@ export class PengelolaService {
       where: { isActive: true },
       include: {
         user: true,
-        pairs: { where: { status: 'aktif' } },
+        pairs: { where: { status: 'aktif' }, include: { sessions: true } },
       },
     });
     const declined = registration.declinedTutorIds ?? [];
@@ -574,6 +629,29 @@ export class PengelolaService {
       include: this.registrationInclude,
     });
     if (!registration) throw ApiException.notFound('Pendaftaran tidak ditemukan');
+    // Temuan #21: tanpa tutor terpilih atau status belum terverifikasi,
+    // registration.matchedTutorId! bernilai null dan draft gagal 500.
+    if (registration.status !== 'terverifikasi' || !registration.matchedTutorId) {
+      throw ApiException.conflict(
+        'no_match',
+        'Belum ada tutor yang dipilih.',
+      );
+    }
+    // Cegah penawaran ganda untuk pendaftaran + tutor yang sama.
+    const existing = await this.prisma.tutorOffer.findFirst({
+      where: {
+        registrationId: registration.id,
+        tutorId: registration.matchedTutorId,
+        status: { not: 'ditolak' },
+      },
+    });
+    if (existing) {
+      throw ApiException.conflict(
+        'already_sent',
+        'Penawaran sudah dikirim.',
+        { offerId: existing.id },
+      );
+    }
     const draft = await this.buildOfferDraft(registration);
     if (draft.takenSlot) {
       throw ApiException.conflict(
@@ -599,6 +677,8 @@ export class PengelolaService {
       include: this.offerInclude,
     });
     await this.notifications.create(offer.tutor.userId, {
+      // Temuan #37a: penawaran ke tutor memakai jenis `pengingat` (bukan
+      // jenis khusus peran pengelola) agar ikon tutor tepat.
       kind: 'pengingat',
       title: 'Penawaran mengajar baru',
       body: `${offer.studentName} · ${offer.schedule}`,
@@ -1123,6 +1203,11 @@ export class PengelolaService {
       },
     });
     if (!session) throw ApiException.notFound('Sesi tidak ditemukan');
+    // Temuan #32a: endpoint keberatan hanya untuk sesi yang benar-benar
+    // pernah diajukan keberatan.
+    if (!session.attendance || session.attendance.validation !== 'keberatan') {
+      throw ApiException.notFound('Sesi ini tidak memiliki keberatan');
+    }
     return serializeTutorSession(session);
   }
 
@@ -2252,7 +2337,9 @@ export class PengelolaService {
       data: {
         ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
         ...(dto.channel !== undefined ? { channel: dto.channel } : {}),
-        ...(dto.timing !== undefined ? { timing: dto.timing } : {}),
+        ...(dto.timing !== undefined
+          ? { timing: dto.timing as unknown as Prisma.InputJsonValue }
+          : {}),
         ...(dto.template !== undefined ? { template: dto.template } : {}),
       },
     });
@@ -2345,7 +2432,7 @@ export class PengelolaService {
       where: { status: 'gagal', ...(dto.jenis ? { kind: dto.jenis } : {}) },
     });
     const targets = dto.periode
-      ? rows.filter((log) => inPeriod(log.sentAt, dto.periode!, now))
+      ? rows.filter((log) => inPeriod(log.resentAt ?? log.sentAt, dto.periode!, now))
       : rows;
     const sent: string[] = [];
     let stillFailed = 0;
@@ -2728,15 +2815,37 @@ function evaluateTutor(tutor: any, registration: any) {
   const fitsTime =
     start >= timeToMinutes(tutor.availableFrom) &&
     start + 90 <= timeToMinutes(tutor.availableUntil);
-  const openDays = fitsTime
+  const availableDays = fitsTime
     ? days.filter((day: string) => tutor.days.includes(day))
     : [];
+  // Temuan #19: hari yang tersedia tapi slotnya sudah terisi pasangan aktif
+  // ditandai belum cocok, supaya pengelola tidak memilih tutor yang bentrok.
+  const requested = { start: startTime, end: addMinutesToTime(startTime, 90) };
+  const bookedDays = new Set<string>(
+    (tutor.pairs ?? [])
+      .flatMap((pair: any) => pair.sessions ?? [])
+      .filter((session: any) =>
+        overlaps(
+          {
+            day: session.day,
+            start: session.startTime,
+            end: session.endTime,
+          },
+          { ...requested, day: session.day },
+          BUFFER_MINUTES,
+        ),
+      )
+      .map((session: any) => session.day),
+  );
+  const openDays = availableDays.filter((day: string) => !bookedDays.has(day));
   const dayCriterion =
     openDays.length === days.length
       ? { label: `Tersedia ${joinAnd(days)}, ${startTime}`, met: true }
       : openDays.length > 0
         ? { label: `Hanya tersedia ${joinAnd(openDays)}`, met: false }
-        : { label: `Tidak tersedia ${joinAnd(days)}, ${startTime}`, met: false };
+        : availableDays.length > 0
+          ? { label: `${joinAnd(availableDays)} ${startTime} sudah terisi`, met: false }
+          : { label: `Tidak tersedia ${joinAnd(days)}, ${startTime}`, met: false };
   const overrides = (tutor.distanceOverrides ?? {}) as Record<string, number>;
   const distance = overrides[registration.id] ?? tutor.defaultDistanceKm;
   const near = distance <= 5;

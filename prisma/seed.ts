@@ -397,9 +397,9 @@ async function main() {
       { userId: 'u-sari', kind: 'tagihan', title: 'Tagihan bulan ini belum lunas', body: 'Sisa Rp150.000', to: '/wali/tagihan/bill-aisyah-current', createdAt: addDays(now, -1) },
       { userId: 'u-sari', kind: 'validasi', title: '2 sesi perlu divalidasi', body: 'Matematika dan IPA Aisyah Putri', to: '/wali/absensi', createdAt: addDays(now, -2) },
       { userId: 'u-sari', kind: 'les', title: 'Les dimulai', body: 'Matematika & IPA bersama Kak Budi', to: '/wali/jadwal', readAt: addDays(now, -3), createdAt: addDays(now, -19) },
-      { userId: 'u-budi', kind: 'validasi', title: 'Isi presensi yang terlewat', body: 'IPA · Dimas Pratama', to: '/tutor/presensi', createdAt: addDays(now, -1) },
-      { userId: 'u-budi', kind: 'validasi', title: 'Keberatan dari wali', body: 'Matematika · Aisyah Putri', status: 'sedang ditinjau Pengelola', to: '/tutor/presensi/status', createdAt: addDays(now, -1) },
-      { userId: 'u-ila', kind: 'les', title: 'Pendaftaran baru menunggu verifikasi', body: 'Rafi Hidayat · REG-2026-0115', to: '/pengelola/pendaftaran/reg-0115', createdAt: addDays(now, -2) },
+      { userId: 'u-budi', kind: 'presensi', title: 'Isi presensi yang terlewat', body: 'IPA · Dimas Pratama', to: '/tutor/presensi', createdAt: addDays(now, -1) },
+      { userId: 'u-budi', kind: 'keberatan', title: 'Keberatan dari wali', body: 'Matematika · Aisyah Putri', status: 'sedang ditinjau Pengelola', to: '/tutor/presensi/status', createdAt: addDays(now, -1) },
+      { userId: 'u-ila', kind: 'pendaftaran', title: 'Pendaftaran baru menunggu verifikasi', body: 'Rafi Hidayat · REG-2026-0115', to: '/pengelola/pendaftaran/reg-0115', createdAt: addDays(now, -2) },
     ],
   });
 
