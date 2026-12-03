@@ -54,6 +54,8 @@ export function serializeTutor(tutor: any) {
     name: tutor.user?.name ?? '',
     phone: tutor.user?.whatsapp ?? '',
     email: tutor.user?.email ?? '',
+    // Temuan #52: foto tutor tampil di Data Master & layar penawaran.
+    avatarUrl: tutor.user?.avatarUrl ?? null,
     education: tutor.education ?? '',
     subjects: tutor.subjects ?? [],
     levels: tutor.levels ?? [],
@@ -185,9 +187,33 @@ export function serializeAccountDetail(user: any, students: any[]) {
   };
 }
 
-export function serializeBillPayment(payment: any) {
+export function serializeBillPayment(payment: any, bill?: any) {
+  const total = Number((bill ?? payment.bill)?.total ?? 0);
+  const rows: any[] = (bill ?? payment.bill)?.payments ?? [];
+  const paidUntil = rows
+    .filter(
+      (row: any) =>
+        row.status === 'berhasil' &&
+        (!payment.paidAt ||
+          !row.paidAt ||
+          new Date(row.paidAt).getTime() <= new Date(payment.paidAt).getTime()),
+    )
+    .reduce((sum: number, row: any) => sum + row.amount, 0);
+  const proof = payment.proofFile?.url
+    ? {
+        name: payment.proofFile.originalName ?? 'Bukti pembayaran',
+        url: payment.proofFile.url,
+      }
+    : payment.manual?.proof?.url
+      ? {
+          name: payment.manual.proof.name ?? 'Bukti pembayaran',
+          url: payment.manual.proof.url,
+        }
+      : null;
   return {
     id: payment.externalId ?? payment.id,
+    // Temuan #54: nomor transaksi tampil stabil walau id berupa cuid.
+    number: payment.externalId ?? payment.id,
     amount: payment.amount,
     method: paymentMethodOut(payment.method),
     status: payment.status,
@@ -196,6 +222,10 @@ export function serializeBillPayment(payment: any) {
     // sebenarnya; transaksi gateway tetap memakai createdAt.
     createdAt: payment.paidAt ?? payment.createdAt,
     paidAt: payment.paidAt ?? payment.createdAt,
+    // Temuan #54: asal transaksi + sisa tagihan setelah transaksi ini.
+    source: payment.source === 'pengelola' ? 'pengelola' : 'aplikasi',
+    ...(total ? { balanceAfter: Math.max(total - paidUntil, 0) } : {}),
+    ...(proof ? { proof } : {}),
     ...(payment.manual ? { manual: payment.manual } : {}),
   };
 }
@@ -213,7 +243,9 @@ export function serializeStudentBill(bill: any) {
       sessions: item.sessions,
       unitPrice: item.unitPrice,
     })),
-    payments: (bill.payments ?? []).map(serializeBillPayment),
+    payments: (bill.payments ?? []).map((payment: any) =>
+      serializeBillPayment(payment, bill),
+    ),
   };
 }
 

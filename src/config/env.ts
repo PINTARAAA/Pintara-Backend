@@ -35,5 +35,22 @@ export const env = {
     forcePathStyle: (process.env.S3_FORCE_PATH_STYLE ?? 'true') === 'true',
     publicBaseUrl: process.env.S3_PUBLIC_BASE_URL,
   },
+  // Temuan #39: pengiriman email nyata. Tanpa konfigurasi SMTP, pengiriman
+  // ditandai `simulated` agar Riwayat Notifikasi jujur.
+  smtp: {
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT ?? 587),
+    secure: (process.env.SMTP_SECURE ?? 'false') === 'true',
+    user: process.env.SMTP_USER,
+    password: process.env.SMTP_PASSWORD,
+    from: process.env.SMTP_FROM ?? 'PINTARA <no-reply@pintara.id>',
+  },
+  // Temuan #36: masa berlaku password sementara & kode lupa password.
+  temporaryPasswordLength: Number(process.env.TEMPORARY_PASSWORD_LENGTH ?? 10),
+  // Temuan #42: tarif bawaan saat tabel tarif belum diisi pengelola.
+  defaultPricePerSession: Number(process.env.DEFAULT_PRICE_PER_SESSION ?? 0),
+  billingDueDay: Number(process.env.BILLING_DUE_DAY ?? 16),
+  // Temuan #51: interval ping SSE agar koneksi tidak diputus proxy.
+  ssePingIntervalMs: Number(process.env.SSE_PING_INTERVAL ?? 25) * 1000,
   isProduction: process.env.NODE_ENV === 'production',
 };

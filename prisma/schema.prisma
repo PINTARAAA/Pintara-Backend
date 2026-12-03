@@ -22,6 +22,11 @@ model User {
   whatsapp     String?
   isActive     Boolean  @default(true)
   avatarUrl    String?
+  // Temuan #52: simpan referensi berkas agar foto lama bisa dihapus saat
+  // diganti/dihapus, bukan hanya URL-nya.
+  avatarFileId String?
+  // Temuan #36: password sementara wajib diganti saat pertama masuk.
+  mustChangePassword Boolean @default(false)
   lastLoginAt  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -32,6 +37,10 @@ model User {
   notifications     Notification[]
   uploadedFiles     File[]
   finalizedRecords  AttendanceRecord[] @relation("FinalizedAttendance")
+  avatarFile        File?              @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: SetNull)
+  decidedCorrections AttendanceCorrection[] @relation("CorrectionDecision")
+  stopRequests      StopRequest[]      @relation("ParentStopRequests")
+  decidedStops      StopRequest[]      @relation("StopDecision")
 
   @@index([role])
   @@index([isActive])
@@ -61,6 +70,8 @@ model Student {
   pairs         Pair[]
   bills         Bill[]
   changeRequests ScheduleChangeRequest[]
+  stopRequests  StopRequest[]
+  consultations Consultation[]
 
   @@index([parentId])
   @@index([name])
@@ -98,6 +109,7 @@ model TutorProfile {
   pairs         Pair[]
   honorLines    HonorLine[]
   changeRequests ScheduleChangeRequest[]
+  stopRequests  StopRequest[]
 
   @@index([isActive])
 }
@@ -130,6 +142,14 @@ model Registration {
   matchedTutorId     String?
   matchedAt          DateTime?
   declinedTutorIds   String[]  @default([])
+  // Temuan #45: usulan hari/jam lain dari pengelola saat tidak ada tutor cocok.
+  proposalDays       String[]  @default([])
+  proposalStartTime  String?
+  proposalNote       String?
+  proposalStatus     String? // menunggu | diterima | ditolak
+  proposalAt         DateTime?
+  proposalDecisionAt DateTime?
+  proposalDecisionNote String?
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
@@ -160,6 +180,9 @@ model TutorOffer {
   sentAt         DateTime  @default(now())
   status         String    @default("menunggu_konfirmasi") // menunggu_konfirmasi | diterima | ditolak
   answeredAt     DateTime?
+  // Temuan #41: siapa yang menjawab — tutor lewat aplikasi atau pengelola.
+  answeredBy     String?
+  expiresAt      DateTime?
   declineReason  String?
   declineNote    String?
   createdAt      DateTime  @default(now())
@@ -193,6 +216,7 @@ model Pair {
   sessions     PairSession[]
   lessons      LessonSession[]
   changeRequests ScheduleChangeRequest[]
+  stopRequests StopRequest[]
 
   @@index([studentId])
   @@index([tutorId])
@@ -256,6 +280,7 @@ model LessonSession {
 
   pair        Pair              @relation(fields: [pairId], references: [id], onDelete: Cascade)
   attendance  AttendanceRecord?
+  corrections AttendanceCorrection[]
 
   @@index([pairId])
   @@index([start])
@@ -292,12 +317,124 @@ model AttendanceRecord {
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 
+  // Temuan #47: klarifikasi tutor atas keberatan wali.
+  clarificationMessage    String?
+  clarificationAt         DateTime?
+  correctionId            String?   @unique
+  correction              AttendanceCorrection? @relation(fields: [correctionId], references: [id], onDelete: SetNull)
+
   session     LessonSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   attachment  File?         @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
   finalizedBy User?         @relation("FinalizedAttendance", fields: [finalizedById], references: [id], onDelete: SetNull)
 
   @@index([validation])
   @@index([finalizedAt])
+}
+
+/**
+ * Temuan #46: pengajuan koreksi presensi oleh tutor. Disimpan terpisah agar
+ * data presensi asli tetap ada sampai pengelola menyetujui, dan riwayat
+ * pengajuan tidak hilang.
+ */
+model AttendanceCorrection {
+  id          String   @id @default(cuid())
+  sessionId   String
+  tutorId     String
+  changes     Json
+  reason      String
+  status      String   @default("menunggu") // menunggu | disetujui | ditolak
+  note        String?
+  submittedAt DateTime @default(now())
+  decidedAt   DateTime?
+  decidedById String?
+
+  session   LessonSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  decidedBy User?              @relation("CorrectionDecision", fields: [decidedById], references: [id], onDelete: SetNull)
+  record    AttendanceRecord?
+
+  @@index([sessionId])
+  @@index([status, submittedAt])
+}
+
+/**
+ * Temuan #49: pengajuan berhenti/cuti les oleh wali untuk satu pasangan.
+ */
+model StopRequest {
+  id            String    @id @default(cuid())
+  pairId        String
+  studentId     String
+  parentId      String
+  tutorId       String
+  type          String // berhenti | cuti
+  effectiveFrom DateTime
+  until         DateTime?
+  reason        String
+  status        String    @default("menunggu") // menunggu | disetujui | ditolak
+  note          String?
+  submittedAt   DateTime  @default(now())
+  decidedAt     DateTime?
+  decidedById   String?
+
+  pair      Pair         @relation(fields: [pairId], references: [id], onDelete: Cascade)
+  student   Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  tutor     TutorProfile @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  parent    User         @relation("ParentStopRequests", fields: [parentId], references: [id], onDelete: Cascade)
+  decidedBy User?        @relation("StopDecision", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([pairId])
+  @@index([status, submittedAt])
+}
+
+/**
+ * Temuan #44: permintaan konsultasi calon wali dari landing page.
+ */
+model Consultation {
+  id            String   @id @default(cuid())
+  parentName    String
+  whatsapp      String
+  email         String?
+  studentLevel  String?
+  subjects      String[] @default([])
+  district      String?
+  message       String?
+  status        String   @default("baru") // baru | dihubungi | jadi_akun | ditutup
+  note          String?
+  studentId     String?
+  accountId     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  student Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+}
+
+/**
+ * Temuan #42: tarif per sesi ke wali, per jenjang (opsional per mapel).
+ */
+model Tariff {
+  id             String   @id @default(cuid())
+  level          String // SD | SMP | SMA
+  subject        String? // null = berlaku untuk semua mapel jenjang itu
+  pricePerSession Int
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([level, subject])
+  @@index([level])
+}
+
+/**
+ * Temuan #50: konfirmasi penerimaan honor oleh tutor.
+ */
+model HonorConfirmation {
+  id           String   @id @default(cuid())
+  honorLineId  String   @unique
+  received     Boolean
+  note         String?
+  confirmedAt  DateTime @default(now())
+
+  honorLine HonorLine @relation(fields: [honorLineId], references: [id], onDelete: Cascade)
 }
 
 model Notification {
@@ -359,6 +496,8 @@ model PaymentTransaction {
   externalId String? @unique
   raw        Json?
   manual     Json?
+  // Temuan #54: asal transaksi -- dibayar wali di aplikasi atau dicatat pengelola.
+  source     String  @default("aplikasi")
   createdAt  DateTime  @default(now())
   paidAt     DateTime?
 
@@ -394,6 +533,7 @@ model HonorLine {
   recap   HonorRecap    @relation(fields: [recapId], references: [id], onDelete: Cascade)
   tutor   TutorProfile  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
   payments HonorPayment[]
+  confirmation HonorConfirmation?
 
   @@index([recapId])
   @@index([tutorId])
@@ -414,6 +554,8 @@ model HonorPayment {
 
   honorLine HonorLine @relation(fields: [honorLineId], references: [id], onDelete: Cascade)
   proofFile File?     @relation(fields: [proofFileId], references: [id], onDelete: SetNull)
+
+  @@index([honorLineId])
 }
 
 model File {
@@ -431,6 +573,7 @@ model File {
   uploadedBy       User?              @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   attendanceRecords AttendanceRecord[]
   honorPayments     HonorPayment[]
+  avatars           User[]             @relation("UserAvatar")
 
   @@index([uploadedById])
 }
@@ -470,6 +613,8 @@ model NotificationLog {
   recipients    Json      @default("[]")
   sentAt        DateTime  @default(now())
   status        String    @default("terkirim") // terkirim | gagal
+  // Temuan #39: true bila pesan hanya disimulasikan (penyedia belum ada).
+  simulated     Boolean   @default(false)
   message       String
   attempts      Int       @default(1)
   lastAttemptAt DateTime  @default(now())

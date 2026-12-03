@@ -25,9 +25,14 @@ const monthKey = (date: Date) =>
 async function clear() {
   await prisma.notificationLog.deleteMany();
   await prisma.notificationSetting.deleteMany();
+  // Temuan #44/#46/#49/#50: tabel baru ikut dibersihkan.
+  await prisma.consultation.deleteMany();
+  await prisma.stopRequest.deleteMany();
   await prisma.attendanceRecord.deleteMany();
+  await prisma.attendanceCorrection.deleteMany();
   await prisma.lessonSession.deleteMany();
   await prisma.scheduleChangeRequest.deleteMany();
+  await prisma.honorConfirmation.deleteMany();
   await prisma.honorPayment.deleteMany();
   await prisma.honorLine.deleteMany();
   await prisma.honorRecap.deleteMany();
@@ -38,6 +43,7 @@ async function clear() {
   await prisma.pairSession.deleteMany();
   await prisma.pair.deleteMany();
   await prisma.tutorOffer.deleteMany();
+  await prisma.tariff.deleteMany();
   await prisma.registration.deleteMany();
   await prisma.student.deleteMany();
   await prisma.tutorProfile.deleteMany();
@@ -410,6 +416,31 @@ async function main() {
     ],
   });
 
+  // Temuan #42: tarif per jenjang dipakai penerbitan tagihan bulanan.
+  await prisma.tariff.createMany({
+    data: [
+      { level: 'SD', subject: null, pricePerSession: 50000 },
+      { level: 'SMP', subject: null, pricePerSession: 75000 },
+      { level: 'SMA', subject: null, pricePerSession: 90000 },
+    ],
+  });
+
+  // Temuan #44: contoh konsultasi dari landing page.
+  await prisma.consultation.create({
+    data: {
+      id: 'konsul-0001',
+      parentName: 'Rahma Fitriani',
+      whatsapp: '0812-9090-1010',
+      email: 'rahma.fitriani@contoh.id',
+      studentLevel: 'SMP',
+      subjects: ['Matematika', 'IPA'],
+      district: 'Bangkalan',
+      message: 'Anak kelas 8 butuh pendampingan Matematika dua kali seminggu.',
+      status: 'baru',
+      createdAt: addDays(now, -1),
+    },
+  });
+
   const recap = await prisma.honorRecap.create({
     data: { month: monthKey(lastMonthStart), calculatedAt: addDays(lastMonthStart, 20) },
   });
@@ -441,6 +472,16 @@ async function main() {
           proofName: `bukti_honor_${honor.shortName.split(' ')[1].toLowerCase()}_${index + 1}.jpg`,
           proofSize: 640000,
           recordedAt: addDays(lastMonthStart, installment.day),
+        },
+      });
+    }
+    // Temuan #50: Dimas sudah mengonfirmasi honornya diterima.
+    if (honor.tutorId === 'tt-dimas') {
+      await prisma.honorConfirmation.create({
+        data: {
+          honorLineId: line.id,
+          received: true,
+          confirmedAt: addDays(lastMonthStart, 25),
         },
       });
     }

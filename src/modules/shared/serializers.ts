@@ -1,4 +1,5 @@
 import { dayName, initials, monthStart } from '../../common/utils';
+import { serializeBillPayment } from './pengelola.serializers';
 
 export function serializeAttendanceSession(session: any) {
   const record = session.attendance;
@@ -11,7 +12,13 @@ export function serializeAttendanceSession(session: any) {
     subject: session.subject,
     start: session.start,
     end: session.end,
-    tutor: { name: tutorName, initials: initials(tutorName) },
+    tutor: {
+      name: tutorName,
+      initials: initials(tutorName),
+      ...(pair?.tutor?.user?.avatarUrl
+        ? { avatarUrl: pair.tutor.user.avatarUrl }
+        : {}),
+    },
     tutorAttendance: record?.tutorAttendance ?? 'Hadir',
     studentAttendance:
       record?.studentAttendance ??
@@ -40,6 +47,28 @@ export function serializeAttendanceSession(session: any) {
             rating: record.reviewRating ?? 5,
             comment: record.reviewComment ?? '',
             submittedAt: record.reviewSubmittedAt,
+          },
+        }
+      : {}),
+    // Temuan #46/#47: koreksi dan klarifikasi ikut di detail presensi.
+    ...(record?.correction
+      ? {
+          correction: {
+            status: record.correction.status,
+            changes: record.correction.changes,
+            reason: record.correction.reason,
+            submittedAt: record.correction.submittedAt,
+            ...(record.correction.decidedAt
+              ? { decidedAt: record.correction.decidedAt }
+              : {}),
+          },
+        }
+      : {}),
+    ...(record?.clarificationAt
+      ? {
+          clarification: {
+            message: record.clarificationMessage ?? '',
+            submittedAt: record.clarificationAt,
           },
         }
       : {}),
@@ -111,6 +140,33 @@ export function serializeTutorSession(session: any) {
               }
             : {}),
           ...(record.finalizedAt ? { finalAt: record.finalizedAt } : {}),
+          // Temuan #46: pengajuan koreksi presensi terakhir.
+          ...(record.correction
+            ? {
+                correction: {
+                  id: record.correction.id,
+                  status: record.correction.status,
+                  changes: record.correction.changes,
+                  reason: record.correction.reason,
+                  submittedAt: record.correction.submittedAt,
+                  ...(record.correction.decidedAt
+                    ? { decidedAt: record.correction.decidedAt }
+                    : {}),
+                  ...(record.correction.note
+                    ? { note: record.correction.note }
+                    : {}),
+                },
+              }
+            : {}),
+          // Temuan #47: klarifikasi tutor atas keberatan wali.
+          ...(record.clarificationAt
+            ? {
+                clarification: {
+                  message: record.clarificationMessage ?? '',
+                  submittedAt: record.clarificationAt,
+                },
+              }
+            : {}),
         }
       : null,
   };
@@ -161,6 +217,26 @@ export function serializeRegistrationForWali(registration: any, contact: any) {
           rejection: {
             reason: registration.rejectionMessage ?? '',
             rejectedAt: registration.rejectedAt,
+          },
+        }
+      : {}),
+    // Temuan #45: usulan hari/jam lain dari pengelola.
+    ...(registration.proposalStatus
+      ? {
+          scheduleProposal: {
+            days: registration.proposalDays ?? [],
+            startTime: registration.proposalStartTime ?? '',
+            ...(registration.proposalNote
+              ? { note: registration.proposalNote }
+              : {}),
+            status: registration.proposalStatus,
+            proposedAt: registration.proposalAt,
+            ...(registration.proposalDecisionAt
+              ? { decidedAt: registration.proposalDecisionAt }
+              : {}),
+            ...(registration.proposalDecisionNote
+              ? { decisionNote: registration.proposalDecisionNote }
+              : {}),
           },
         }
       : {}),
@@ -215,6 +291,26 @@ export function serializePengelolaRegistration(registration: any) {
     ...(registration.declinedTutorIds?.length
       ? { declinedTutorIds: registration.declinedTutorIds }
       : {}),
+    // Temuan #45: pengelola melihat usulan jadwal yang sedang menunggu.
+    ...(registration.proposalStatus
+      ? {
+          scheduleProposal: {
+            days: registration.proposalDays ?? [],
+            startTime: registration.proposalStartTime ?? '',
+            ...(registration.proposalNote
+              ? { note: registration.proposalNote }
+              : {}),
+            status: registration.proposalStatus,
+            proposedAt: registration.proposalAt,
+            ...(registration.proposalDecisionAt
+              ? { decidedAt: registration.proposalDecisionAt }
+              : {}),
+            ...(registration.proposalDecisionNote
+              ? { decisionNote: registration.proposalDecisionNote }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
 
@@ -231,6 +327,9 @@ export function serializeOffer(offer: any) {
       id: offer.tutorId,
       name: offer.tutor?.user?.name ?? '',
       shortName: offer.tutor?.shortName ?? '',
+      ...(offer.tutor?.user?.avatarUrl
+        ? { avatarUrl: offer.tutor.user.avatarUrl }
+        : {}),
     },
     subjects: offer.subjects,
     schedule: offer.schedule,
@@ -241,6 +340,10 @@ export function serializeOffer(offer: any) {
     sentAt: offer.sentAt,
     status: offer.status,
     ...(offer.answeredAt ? { answeredAt: offer.answeredAt } : {}),
+    // Temuan #41: siapa yang menjawab — tutor lewat aplikasi atau pengelola.
+    ...(offer.answeredAt && offer.answeredBy
+      ? { answeredBy: offer.answeredBy }
+      : {}),
     ...(offer.declineReason
       ? {
           decline: {
@@ -265,6 +368,9 @@ export function serializePair(pair: any) {
       id: pair.tutorId,
       name: pair.tutor?.user?.name ?? '',
       shortName: pair.tutor?.shortName ?? '',
+      ...(pair.tutor?.user?.avatarUrl
+        ? { avatarUrl: pair.tutor.user.avatarUrl }
+        : {}),
     },
     subjects: pair.subjects,
     sessions: (pair.sessions ?? []).map((session: any) => ({
@@ -287,6 +393,9 @@ export function serializeChangeRequest(request: any) {
     tutor: {
       name: request.tutor?.user?.name ?? '',
       shortName: request.tutor?.shortName ?? '',
+      ...(request.tutor?.user?.avatarUrl
+        ? { avatarUrl: request.tutor.user.avatarUrl }
+        : {}),
     },
     durationMinutes: request.durationMinutes,
     from: { weekday: request.fromWeekday, startTime: request.fromStartTime },
@@ -321,19 +430,88 @@ export function serializeBill(bill: any) {
     })),
     total: bill.total,
     paid: bill.paid,
+    // Temuan #54: riwayat transaksi tagihan ini, dipakai layar Detail
+    // Pembayaran wali untuk melihat sisa setelah transaksi.
+    payments: (bill.payments ?? []).map(serializeBillPayment),
   };
 }
 
+/**
+ * Temuan #54: detail riwayat pembayaran wali.
+ *
+ * `balanceAfter` dihitung dari seluruh transaksi berhasil pada tagihan yang
+ * sama sampai `paidAt` transaksi ini (termasuk transaksi ini), sehingga wali
+ * bisa melihat sisa tagihan tepat setelah membayar.
+ */
 export function serializePayment(payment: any) {
+  const number = payment.externalId ?? legacyNumber(payment);
+  const proof = paymentProof(payment);
   return {
     id: payment.externalId ?? payment.id,
+    number,
     billId: payment.billId,
     billPeriod: monthStart(payment.billPeriod),
+    ...(payment.bill?.student?.name
+      ? { studentName: payment.bill.student.name }
+      : {}),
     amount: payment.amount,
     method: payment.method,
     status: payment.status,
     createdAt: payment.createdAt,
+    paidAt: payment.paidAt ?? null,
+    source: payment.source === 'pengelola' ? 'pengelola' : 'aplikasi',
+    ...(typeof payment.bill?.total === 'number'
+      ? { balanceAfter: balanceAfter(payment) }
+      : {}),
+    ...(proof ? { proof } : {}),
   };
+}
+
+function balanceAfter(payment: any) {
+  const total = Number(payment.bill?.total ?? 0);
+  const paidUntil = (payment.bill?.payments ?? [])
+    .filter(
+      (row: any) =>
+        row.status === 'berhasil' &&
+        (!payment.paidAt ||
+          !row.paidAt ||
+          new Date(row.paidAt).getTime() <= new Date(payment.paidAt).getTime()),
+    )
+    .reduce((sum: number, row: any) => sum + row.amount, 0);
+  return Math.max(total - paidUntil, 0);
+}
+
+function paymentProof(payment: any) {
+  const manual = payment.manual as
+    | { proof?: { name?: string; url?: string } }
+    | null;
+  if (manual?.proof?.url) {
+    return {
+      name: manual.proof.name ?? 'Bukti pembayaran',
+      url: manual.proof.url,
+    };
+  }
+  if (payment.proofFile?.url) {
+    return {
+      name: payment.proofFile.originalName ?? 'Bukti pembayaran',
+      url: payment.proofFile.url,
+    };
+  }
+  return null;
+}
+
+/**
+ * Nomor tampilan untuk transaksi lama yang belum punya `externalId` (mis.
+ * pembayaran manual sebelum temuan #54). Stabil karena diturunkan dari id.
+ */
+function legacyNumber(payment: any) {
+  const date = new Date(payment.createdAt ?? Date.now());
+  const ymd = `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}`;
+  const digits = String(payment.id ?? '')
+    .replace(/[^0-9a-zA-Z]/g, '')
+    .slice(-4)
+    .toUpperCase();
+  return `TRX-${ymd}-${digits || '0000'}`;
 }
 
 export function guessSalutation(

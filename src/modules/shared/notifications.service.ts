@@ -1,14 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { EventsService } from '../../infrastructure/events/events.service';
+import { MailerService, isEmailAddress } from '../../infrastructure/mailer/mailer.service';
 import { ApiException } from '../../common/errors';
 
 /**
  * Jenis notifikasi dalam aplikasi. Union ini mencakup seluruh jenis yang
  * dipetakan ke ikon oleh frontend per peran:
  *   - wali      : validasi | tagihan | jadwal | pembayaran | les
- *   - tutor     : presensi | keberatan | pengingat | rekap | honor
+ *   - tutor     : presensi | keberatan | pengingat | rekap | honor | penawaran
  *   - pengelola : pendaftaran | perubahan-jadwal | notifikasi-gagal |
- *                 keberatan | penawaran | pembayaran
+ *                 keberatan | penawaran | pembayaran | tagihan |
+ *                 presensi | ulasan | konsultasi
  */
 export type NotificationKind =
   | 'validasi'
@@ -24,7 +27,10 @@ export type NotificationKind =
   | 'pendaftaran'
   | 'perubahan-jadwal'
   | 'notifikasi-gagal'
-  | 'penawaran';
+  | 'penawaran'
+  | 'ulasan'
+  | 'konsultasi'
+  | 'akun';
 
 export interface NotificationInput {
   kind: NotificationKind;
@@ -41,7 +47,8 @@ export type LogNotificationKind =
   | 'hasil-verifikasi'
   | 'penawaran-tutor'
   | 'keberatan-presensi'
-  | 'rekap-honor';
+  | 'rekap-honor'
+  | 'kredensial-akun';
 
 export type NotificationChannel = 'whatsapp' | 'email' | 'aplikasi';
 export type NotificationLogStatus = 'terkirim' | 'gagal';
@@ -58,6 +65,7 @@ export interface NotificationLogInput {
   channel: NotificationChannel;
   recipients: NotificationRecipient[];
   message: string;
+  subject?: string;
   status?: NotificationLogStatus;
   attempts?: number;
   reason?: string;
@@ -66,12 +74,26 @@ export interface NotificationLogInput {
   sentAt?: Date;
 }
 
+export interface DeliveryResult {
+  channel: NotificationChannel;
+  to: string;
+  status: NotificationLogStatus;
+  simulated: boolean;
+  reason?: string;
+  permanent?: boolean;
+  logId: string;
+}
+
 @Injectable()
 export class NotificationsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly mailer: MailerService,
+    private readonly events: EventsService,
+  ) {}
 
   async create(userId: string, input: NotificationInput) {
-    return this.prisma.notification.create({
+    const notification = await this.prisma.notification.create({
       data: {
         userId,
         kind: input.kind,
@@ -81,6 +103,19 @@ export class NotificationsService {
         status: input.status ?? null,
       },
     });
+    // Temuan #51: beri tahu tab yang tersambung lewat SSE.
+    this.events.emit(userId, {
+      event: 'notification',
+      data: {
+        id: notification.id,
+        kind: notification.kind,
+        title: notification.title,
+        body: notification.body,
+        to: notification.to,
+        createdAt: notification.createdAt,
+      },
+    });
+    return notification;
   }
 
   async notifyRole(role: string, input: NotificationInput) {
@@ -99,18 +134,99 @@ export class NotificationsService {
         status: input.status ?? null,
       })),
     });
+    for (const user of users) {
+      this.events.emit(user.id, {
+        event: 'notification',
+        data: {
+          kind: input.kind,
+          title: input.title,
+          body: input.body,
+          to: input.to,
+          createdAt: new Date(),
+        },
+      });
+    }
   }
 
-  /** Catat riwayat pengiriman (P13) untuk sebuah kejadian notifikasi. */
+  /** Temuan #51: perubahan data tanpa notifikasi (mis. jadwal). */
+  invalidate(userIds: string | string[], scope: string) {
+    const ids = Array.isArray(userIds) ? userIds : [userIds];
+    for (const id of ids) {
+      this.events.emit(id, { event: 'invalidate', data: { scope } });
+    }
+  }
+
+  /**
+   * Catat riwayat pengiriman (P13) untuk sebuah kejadian notifikasi.
+   *
+   * Temuan #39: pesan benar-benar dikirim lewat SMTP untuk channel `email`.
+   * Channel `whatsapp` masih simulasi karena belum ada penyedia, sehingga
+   * baris log ditandai `simulated`.
+   */
   async logEvent(input: NotificationLogInput) {
     const now = new Date();
+    const text = input.message;
+
+    if (input.channel === 'email') {
+      const recipients = input.recipients.filter((item) =>
+        isEmailAddress(item.contact),
+      );
+      if (!recipients.length) {
+        return this.prisma.notificationLog.create({
+          data: {
+            kind: input.kind,
+            channel: input.channel,
+            recipients: input.recipients as any,
+            message: text,
+            status: 'gagal',
+            simulated: false,
+            attempts: input.attempts ?? 1,
+            sentAt: input.sentAt ?? now,
+            lastAttemptAt: input.sentAt ?? now,
+            reason: 'Tidak ada alamat email penerima',
+            reasonShort: 'email kosong',
+            permanent: true,
+          },
+        });
+      }
+      const results = await Promise.all(
+        recipients.map((recipient) =>
+          this.mailer.send({
+            to: recipient.contact,
+            subject: input.subject ?? defaultSubject(input.kind),
+            text,
+          }),
+        ),
+      );
+      const failed = results.find((result) => result.status === 'gagal');
+      const simulated = results.some((result) => result.simulated);
+      return this.prisma.notificationLog.create({
+        data: {
+          kind: input.kind,
+          channel: input.channel,
+          recipients: input.recipients as any,
+          message: text,
+          status: failed ? 'gagal' : 'terkirim',
+          simulated,
+          attempts: input.attempts ?? 1,
+          sentAt: input.sentAt ?? now,
+          lastAttemptAt: input.sentAt ?? now,
+          reason: failed?.reason ?? input.reason ?? null,
+          reasonShort: failed?.reasonShort ?? input.reasonShort ?? null,
+          permanent: failed?.permanent ?? input.permanent ?? false,
+        },
+      });
+    }
+
+    // WhatsApp belum punya penyedia: jujur ditandai simulasi.
     return this.prisma.notificationLog.create({
       data: {
         kind: input.kind,
         channel: input.channel,
         recipients: input.recipients as any,
-        message: input.message,
+        message: text,
         status: input.status ?? 'terkirim',
+        simulated: input.channel === 'whatsapp',
         attempts: input.attempts ?? 1,
         sentAt: input.sentAt ?? now,
         lastAttemptAt: input.sentAt ?? now,
@@ -119,6 +235,59 @@ export class NotificationsService {
         permanent: input.permanent ?? false,
       },
     });
+  }
+
+  /**
+   * Kirim ulang satu baris log lewat saluran aslinya (temuan #39).
+   * Mengembalikan hasil pengiriman agar pemanggil bisa menaikkan `attempts`.
+   */
+  async deliverLog(row: {
+    id: string;
+    channel: string;
+    recipients: unknown;
+    message: string;
+    kind: string;
+  }): Promise<{ status: NotificationLogStatus; simulated: boolean; reason?: string; reasonShort?: string; permanent?: boolean }> {
+    const recipients = Array.isArray(row.recipients)
+      ? (row.recipients as NotificationRecipient[])
+      : [];
+    if (row.channel === 'email') {
+      const targets = recipients.filter((item) => isEmailAddress(item.contact));
+      if (!targets.length) {
+        return {
+          status: 'gagal',
+          simulated: false,
+          reason: 'Tidak ada alamat email penerima',
+          reasonShort: 'email kosong',
+          permanent: true,
+        };
+      }
+      const results = await Promise.all(
+        targets.map((recipient) =>
+          this.mailer.send({
+            to: recipient.contact,
+            subject: defaultSubject(row.kind as LogNotificationKind),
+            text: row.message,
+          }),
+        ),
+      );
+      const failed = results.find((result) => result.status === 'gagal');
+      return {
+        status: failed ? 'gagal' : 'terkirim',
+        simulated: results.some((result) => result.simulated),
+        ...(failed
+          ? {
+              reason: failed.reason,
+              reasonShort: failed.reasonShort,
+              permanent: failed.permanent,
+            }
+          : {}),
+      };
+    }
+    return {
+      status: 'terkirim',
+      simulated: row.channel === 'whatsapp',
+    };
   }
 
   async failedCount() {
@@ -174,5 +343,27 @@ export class NotificationsService {
       data: { readAt: new Date() },
     });
     return { ok: true };
+  }
+}
+
+function defaultSubject(kind: LogNotificationKind) {
+  switch (kind) {
+    case 'kredensial-akun':
+      return 'Informasi akun PINTARA';
+    case 'pengingat-jadwal':
+      return 'Pengingat jadwal les PINTARA';
+    case 'pengingat-presensi':
+      return 'Pengingat pengisian presensi PINTARA';
+    case 'hasil-verifikasi':
+      return 'Hasil verifikasi pendaftaran PINTARA';
+    case 'penawaran-tutor':
+      return 'Penawaran mengajar baru PINTARA';
+    case 'keberatan-presensi':
+      return 'Keberatan presensi PINTARA';
+    case 'rekap-honor':
+      return 'Rekap honor PINTARA';
+    case 'pendaftaran-baru':
+    default:
+      return 'Pemberitahuan PINTARA';
   }
 }

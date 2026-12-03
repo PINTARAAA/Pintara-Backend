@@ -44,17 +44,26 @@ export class StorageService {
   async save(
     file: Express.Multer.File | undefined,
     uploadedById?: string,
+    options?: { mimeTypes?: string[]; maxBytes?: number },
   ): Promise<UploadedFileResponse> {
     if (!file) throw ApiException.badRequest('File wajib diunggah');
-    const allowed = ['image/jpeg', 'image/png', 'application/pdf'];
+    const allowed = options?.mimeTypes ?? [
+      'image/jpeg',
+      'image/png',
+      'application/pdf',
+    ];
+    const maxBytes = options?.maxBytes ?? 5 * 1024 * 1024;
+    const label = options?.mimeTypes
+      ? 'JPG, PNG, atau WEBP maks. 2 MB'
+      : 'JPG, PNG, atau PDF maks. 5 MB';
     if (!allowed.includes(file.mimetype)) {
       throw ApiException.unprocessable(
-        'Format tidak didukung. Gunakan JPG, PNG, atau PDF maks. 5 MB.',
+        `Format tidak didukung. Gunakan ${label}.`,
       );
     }
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > maxBytes) {
       throw ApiException.unprocessable(
-        'Format tidak didukung. Gunakan JPG, PNG, atau PDF maks. 5 MB.',
+        `Format tidak didukung. Gunakan ${label}.`,
       );
     }
 

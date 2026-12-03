@@ -27,6 +27,12 @@ export interface ReminderResult {
   attendance: number;
   validation: number;
   failing: number;
+  /** Temuan #53: ringkasan harian untuk pengelola. */
+  overdueBills: number;
+  readyToFinalize: number;
+  lateAttendance: number;
+  pendingOffers: number;
+  staleRegistrations: number;
   /** Pengaturan yang dimatikan pengelola sehingga job-nya dilewati. */
   disabled: string[];
 }
@@ -66,6 +72,11 @@ export class RemindersService implements OnApplicationBootstrap {
         attendance: 0,
         validation: 0,
         failing: 0,
+        overdueBills: 0,
+        readyToFinalize: 0,
+        lateAttendance: 0,
+        pendingOffers: 0,
+        staleRegistrations: 0,
         disabled: [],
       };
     }
@@ -94,12 +105,23 @@ export class RemindersService implements OnApplicationBootstrap {
     const attendance = await this.remindMissingAttendance();
     const validation = await this.remindValidation();
     const failing = await this.remindFailedNotifications();
+    // Temuan #53: ringkasan pekerjaan pengelola, sekali per hari per kelompok.
+    const overdueBills = await this.remindOverdueBills();
+    const readyToFinalize = await this.remindReadyToFinalize();
+    const lateAttendance = await this.remindLateAttendance();
+    const pendingOffers = await this.remindPendingOffers();
+    const staleRegistrations = await this.remindStaleRegistrations();
     return {
       enabled: true,
       schedule,
       attendance,
       validation,
       failing,
+      overdueBills,
+      readyToFinalize,
+      lateAttendance,
+      pendingOffers,
+      staleRegistrations,
       disabled: off,
     };
   }
@@ -347,6 +369,152 @@ export class RemindersService implements OnApplicationBootstrap {
       to: '/pengelola/riwayat-notifikasi',
     });
     return 1;
+  }
+
+  // ---------- Ringkasan harian pengelola (temuan #53) ----------
+
+  /**
+   * Tagihan lewat jatuh tempo. Satu notifikasi per hari berisi jumlah dan
+   * sisa total, bukan satu notifikasi per tagihan.
+   */
+  private async remindOverdueBills() {
+    const now = new Date();
+    const bills = await this.prisma.bill.findMany({
+      where: { dueDate: { lt: startOfDay(now) }, status: { not: 'lunas' } },
+      select: { total: true, paid: true },
+    });
+    if (!bills.length) return 0;
+    const remaining = bills.reduce(
+      (sum, bill) => sum + Math.max(0, bill.total - bill.paid),
+      0,
+    );
+    const title = `${bills.length} tagihan lewat jatuh tempo`;
+    if (await this.alreadySentToday('tagihan', title)) return 0;
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'tagihan',
+      title,
+      body: `Sisa total Rp${remaining.toLocaleString('id-ID')}`,
+      to: '/pengelola/laporan-keuangan/tagihan',
+    });
+    return 1;
+  }
+
+  /** Presensi yang sudah divalidasi wali tetapi belum difinalisasi. */
+  private async remindReadyToFinalize() {
+    const now = new Date();
+    const ready = await this.prisma.lessonSession.count({
+      where: {
+        start: { lte: now },
+        attendance: { validation: 'sudah_divalidasi', finalizedAt: null },
+      },
+    });
+    if (!ready) return 0;
+    const title = `${ready} presensi siap difinalisasi`;
+    if (await this.alreadySentToday('presensi', title)) return 0;
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'presensi',
+      title,
+      body: now.toLocaleDateString('id-ID', {
+        month: 'long',
+        year: 'numeric',
+      }),
+      to: '/pengelola/presensi',
+    });
+    return 1;
+  }
+
+  /** Sesi lewat lebih dari 2 hari yang presensinya belum diisi tutor. */
+  private async remindLateAttendance() {
+    const now = new Date();
+    const sessions = await this.prisma.lessonSession.findMany({
+      where: {
+        end: { lt: addDays(now, -2) },
+        attendance: null,
+        pair: { status: 'aktif' },
+      },
+      include: { pair: { include: { tutor: { include: { user: true } } } } },
+    });
+    if (!sessions.length) return 0;
+    const perTutor = new Map<string, number>();
+    for (const session of sessions) {
+      const name = session.pair?.tutor?.user?.name;
+      if (!name) continue;
+      perTutor.set(name, (perTutor.get(name) ?? 0) + 1);
+    }
+    const title = `${sessions.length} presensi belum diisi tutor`;
+    if (await this.alreadySentToday('presensi', title)) return 0;
+    const body =
+      [...perTutor]
+        .sort((a, b) => b[1] - a[1])
+        .map(([name, count]) => `${name} (${count})`)
+        .join(', ') || 'Periksa daftar presensi';
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'presensi',
+      title,
+      body,
+      to: '/pengelola/presensi',
+    });
+    return 1;
+  }
+
+  /** Penawaran yang belum dijawab lebih dari 2 hari. */
+  private async remindPendingOffers() {
+    const offers = await this.prisma.tutorOffer.findMany({
+      where: {
+        status: 'menunggu_konfirmasi',
+        sentAt: { lt: addDays(new Date(), -2) },
+      },
+      include: { tutor: { include: { user: true } } },
+      orderBy: { sentAt: 'asc' },
+    });
+    if (!offers.length) return 0;
+    const title = `${offers.length} penawaran belum dijawab`;
+    if (await this.alreadySentToday('penawaran', title)) return 0;
+    const first = offers[0];
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'penawaran',
+      title,
+      body: `${first.tutor?.user?.name ?? 'Tutor'} · ${first.subjects.join(', ')} · ${first.studentName}`,
+      to: `/pengelola/les/penawaran/${first.id}`,
+    });
+    return 1;
+  }
+
+  /** Pendaftaran yang menunggu verifikasi lebih dari 2 hari. */
+  private async remindStaleRegistrations() {
+    const rows = await this.prisma.registration.findMany({
+      where: {
+        status: 'menunggu_verifikasi',
+        submittedAt: { lt: addDays(new Date(), -2) },
+      },
+      orderBy: { submittedAt: 'asc' },
+      select: { number: true },
+      take: 5,
+    });
+    if (!rows.length) return 0;
+    const title = `${rows.length} pendaftaran menunggu lebih dari 2 hari`;
+    if (await this.alreadySentToday('pendaftaran', title)) return 0;
+    await this.notifications.notifyRole('pengelola', {
+      kind: 'pendaftaran',
+      title,
+      body: rows.map((row) => row.number).join(', '),
+      to: '/pengelola/pendaftaran',
+    });
+    return 1;
+  }
+
+  /** Dedupe harian: judul yang sama tidak dikirim dua kali pada hari yang sama. */
+  private async alreadySentToday(kind: string, title: string) {
+    const row = await this.prisma.notification.findFirst({
+      where: {
+        kind,
+        title,
+        user: { role: 'pengelola' },
+        createdAt: { gte: startOfDay(new Date()) },
+      },
+      select: { id: true },
+    });
+    return Boolean(row);
   }
 
   // ---------- Util ----------

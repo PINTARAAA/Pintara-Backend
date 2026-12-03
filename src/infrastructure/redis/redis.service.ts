@@ -90,6 +90,35 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  /**
+   * Temuan #51: pub/sub dipakai agar event SSE sampai ke instance lain saat
+   * BE berjalan lebih dari satu proses. Mengembalikan null bila Redis mati.
+   */
+  createSubscriber(): Redis | null {
+    if (!this.isReady || !this.client) return null;
+    try {
+      const subscriber = this.client.duplicate({
+        lazyConnect: false,
+        maxRetriesPerRequest: 1,
+        enableOfflineQueue: false,
+        retryStrategy: () => null,
+      });
+      subscriber.on('error', () => undefined);
+      return subscriber;
+    } catch {
+      return null;
+    }
+  }
+
+  async publish(channel: string, payload: string): Promise<void> {
+    if (!this.isReady) return;
+    try {
+      await this.client!.publish(channel, payload);
+    } catch {
+      /* ignore */
+    }
+  }
+
   async getJson<T>(key: string): Promise<T | null> {
     const raw = await this.get(key);
     if (!raw) return null;

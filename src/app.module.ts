@@ -8,12 +8,16 @@ import { PrismaModule } from './infrastructure/prisma/prisma.module';
 import { RedisModule } from './infrastructure/redis/redis.module';
 import { RedisThrottlerStorage } from './infrastructure/redis/redis-throttler.storage';
 import { StorageModule } from './infrastructure/storage/storage.module';
+import { MailerModule } from './infrastructure/mailer/mailer.module';
+import { EventsModule } from './infrastructure/events/events.module';
 import { SharedModule } from './modules/shared/shared.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
 import { WaliModule } from './modules/wali/wali.module';
 import { TutorModule } from './modules/tutor/tutor.module';
 import { PengelolaModule } from './modules/pengelola/pengelola.module';
+import { EventsFeatureModule } from './modules/events/events.module';
+import { PublikModule } from './modules/publik/publik.module';
 
 @Module({
   imports: [
@@ -43,12 +47,16 @@ import { PengelolaModule } from './modules/pengelola/pengelola.module';
     PrismaModule,
     RedisModule,
     StorageModule,
+    MailerModule,
+    EventsModule,
     SharedModule,
     AuthModule,
     HealthModule,
     WaliModule,
     TutorModule,
     PengelolaModule,
+    EventsFeatureModule,
+    PublikModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },
