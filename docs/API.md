@@ -2322,6 +2322,27 @@ Alias `/:id/read` dan `/read-all` berperilaku sama.
   memakai `AUTH_THROTTLE_LIMIT`.
 - **Cache.** Dashboard/daftar tertentu memakai Redis dengan TTL
   `CACHE_TTL_SECONDS`; tanpa Redis memakai memori.
+- **Pengingat otomatis.** Job tiap 10 menit membuat pengingat jadwal, pengingat
+  presensi, rekap validasi wali, dan rekap notifikasi gagal (bagian 5.14b).
+  Semua mengikuti Pengaturan Notifikasi; matikan lewat `REMINDERS_ENABLED=false`.
+
+### Keputusan yang disengaja
+
+Beberapa temuan sengaja **tidak** diubah karena frontend sudah menyesuaikan
+diri, sehingga perubahannya justru akan merusak kontrak:
+
+- **`error.code` (#4).** Kode umum tetap `UPPER_CASE` (`VALIDATION_ERROR`,
+  `NOT_FOUND`, `FORBIDDEN`, …) dan kode domain tetap `snake_case`
+  (`schedule_conflict`, `already_processed`, …). Frontend memetakan error umum
+  dari status HTTP, jadi penyeragaman ke `snake_case` tidak diperlukan.
+- **Pencabutan token saat logout (#9).** Belum diterapkan; token JWT tetap sah
+  sampai `JWT_EXPIRES_IN`. Bila dibutuhkan, tambahkan blacklist Redis atau
+  access token pendek + refresh token.
+- **Undangan akun tutor (#36a).** Backend belum punya layanan email, jadi tidak
+  ada notifikasi/log "undangan terkirim". Password sementara tetap dibuat dan
+  hanya dikembalikan lewat email pada implementasi nyata.
+- **Pengiriman ulang notifikasi (#39b).** Masih **simulasi**: status log diubah
+  menjadi `terkirim` tanpa mengirim pesan sungguhan.
 
 Akun demo dan cara menjalankan ada di [`README.md`](../README.md).
 Pemetaan tipe frontend ada di [`CONTRACT.md`](./CONTRACT.md).
