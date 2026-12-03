@@ -15,31 +15,40 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, Roles } from '../../common/decorators';
 import { PengelolaService } from './pengelola.service';
+import { AvatarService } from '../auth/avatar.service';
 import {
   AccountInputDto,
   ChangeDecisionDto,
+  CorrectionDecisionDto,
   DeclineOfferDto,
   LinkStudentsDto,
   ManualPaymentDto,
   MonthDto,
   ObjectionReviewDto,
   PayHonorDto,
+  ProposeScheduleDto,
   RegistrationEditDto,
   RejectRegistrationDto,
   ReportDto,
   ResendAllDto,
   SaveScheduleDto,
+  SaveTariffsDto,
+  IssueBillsDto,
   SelectTutorDto,
   SendOfferDto,
   SettingInputDto,
   StatusDto,
+  StopDecisionDto,
   TutorInputDto,
 } from './pengelola.dto';
 
 @Roles('pengelola')
 @Controller('pengelola')
 export class PengelolaController {
-  constructor(private readonly pengelola: PengelolaService) {}
+  constructor(
+    private readonly pengelola: PengelolaService,
+    private readonly avatars: AvatarService,
+  ) {}
 
   @Get('dashboard')
   dashboard(@CurrentUser() user: AuthUser) {
@@ -87,6 +96,32 @@ export class PengelolaController {
     @Body() dto: RegistrationEditDto,
   ) {
     return this.pengelola.editRegistration(id, dto);
+  }
+
+  /** Temuan #45: usulkan hari/jam lain saat tidak ada tutor cocok. */
+  @Post('pendaftaran/:id/usulan-jadwal')
+  @HttpCode(200)
+  proposeSchedule(
+    @Param('id') id: string,
+    @Body() dto: ProposeScheduleDto,
+  ) {
+    return this.pengelola.proposeSchedule(id, dto);
+  }
+
+  /** Temuan #49: daftar & keputusan pengajuan berhenti/cuti. */
+  @Get('pengajuan-berhenti')
+  stopRequests(@Query('status') status?: string) {
+    return this.pengelola.stopRequests(status);
+  }
+
+  @Post('pengajuan-berhenti/:id')
+  @HttpCode(200)
+  decideStopRequest(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: StopDecisionDto,
+  ) {
+    return this.pengelola.decideStopRequest(user.id, id, dto);
   }
 
   @Get('pencocokan')
@@ -187,6 +222,22 @@ export class PengelolaController {
     return this.pengelola.finalizeAttendance(dto.bulan);
   }
 
+  /** Temuan #46: daftar & keputusan pengajuan koreksi presensi tutor. */
+  @Get('koreksi-presensi')
+  corrections(@Query('status') status?: string) {
+    return this.pengelola.corrections(status);
+  }
+
+  @Post('koreksi-presensi/:id')
+  @HttpCode(200)
+  decideCorrection(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: CorrectionDecisionDto,
+  ) {
+    return this.pengelola.decideCorrection(user.id, id, dto);
+  }
+
   @Get('presensi/:id/keberatan')
   objection(
     @CurrentUser() user: AuthUser,
@@ -268,6 +319,17 @@ export class PengelolaController {
   @Put('tutor/:id')
   updateTutor(@Param('id') id: string, @Body() dto: TutorInputDto) {
     return this.pengelola.updateTutor(id, dto);
+  }
+
+  /** Temuan #52 (opsional): pengelola mengunggah foto tutor. */
+  @Put('tutor/:id/foto')
+  @UseInterceptors(FileInterceptor('file'))
+  async uploadTutorAvatar(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File,
+  ) {
+    const userId = await this.pengelola.tutorUserId(id);
+    return this.avatars.uploadFor(userId, file);
   }
 
   @Patch('tutor/:id/status')
@@ -362,9 +424,30 @@ export class PengelolaController {
     return this.pengelola.generateReport(user.id, dto);
   }
 
+  // ---------- Tarif & penerbitan tagihan (temuan #42) ----------
+
+  @Get('tarif')
+  tariffs() {
+    return this.pengelola.tariffs();
+  }
+
+  @Put('tarif')
+  saveTariffs(@Body() dto: SaveTariffsDto) {
+    return this.pengelola.saveTariffs(dto.rates);
+  }
+
+  @Post('tagihan/terbitkan')
+  @HttpCode(200)
+  issueBills(@Body() dto: IssueBillsDto) {
+    return this.pengelola.issueBills(dto.month);
+  }
+
   @Get('tagihan')
-  studentBills(@Query('bulan') month?: string) {
-    return this.pengelola.studentBills(month);
+  studentBills(
+    @Query('periode') periode?: string,
+    @Query('bulan') month?: string,
+  ) {
+    return this.pengelola.studentBills(periode ?? month);
   }
 
   @Get('tagihan/:id')

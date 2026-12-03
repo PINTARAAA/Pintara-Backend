@@ -31,6 +31,23 @@ export class SendOfferDto {
   @IsString() @IsOptional() message?: string;
 }
 
+export class TariffRateDto {
+  @IsString() @MinLength(1) level!: string;
+  @IsString() @IsOptional() subject?: string | null;
+  @IsInt() @Min(1) pricePerSession!: number;
+}
+
+export class SaveTariffsDto {
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => TariffRateDto)
+  rates!: TariffRateDto[];
+}
+
+export class IssueBillsDto {
+  @IsString() @IsOptional() month?: string;
+}
+
 export class DeclineOfferDto {
   @IsString() @MinLength(1) reason!: string;
   @IsString() @IsOptional() note?: string;
@@ -48,6 +65,25 @@ export class SaveScheduleDto {
   @IsArray() @ValidateNested({ each: true }) @Type(() => ScheduleSessionDto)
   sessions!: ScheduleSessionDto[];
   @IsString() @MinLength(1) effectiveFrom!: string;
+}
+
+/** Temuan #46: keputusan pengelola atas koreksi presensi tutor. */
+export class CorrectionDecisionDto {
+  @IsIn(['setujui', 'tolak']) decision!: 'setujui' | 'tolak';
+  @IsString() @IsOptional() note?: string;
+}
+
+/** Temuan #45: usulan hari/jam lain saat tidak ada tutor cocok. */
+export class ProposeScheduleDto {
+  @IsArray() @IsString({ each: true }) days!: string[];
+  @IsString() @MinLength(1) startTime!: string;
+  @IsString() @IsOptional() note?: string;
+}
+
+/** Temuan #49: keputusan pengelola atas pengajuan berhenti/cuti. */
+export class StopDecisionDto {
+  @IsIn(['setujui', 'tolak']) decision!: 'setujui' | 'tolak';
+  @IsString() @IsOptional() note?: string;
 }
 
 export class ChangeDecisionDto {

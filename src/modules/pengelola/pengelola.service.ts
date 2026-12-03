@@ -5,9 +5,13 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { NotificationsService } from '../shared/notifications.service';
 import { SettingsService } from '../shared/settings.service';
 import { RemindersService } from '../shared/reminders.service';
+import { OffersService } from '../shared/offers.service';
+import { CredentialsService } from '../shared/credentials.service';
+import { BillingService, TariffInput } from '../shared/billing.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { ReportsService } from './reports.service';
 import { ApiException } from '../../common/errors';
+import { withSequentialNumber } from '../../common/sequential-number';
 import {
   serializeChangeRequestForReview,
   serializeOffer,
@@ -37,6 +41,7 @@ import {
 import {
   addDays,
   addMinutesToTime,
+  DAY_NAMES,
   dayIndex,
   dateAtTime,
   dayName,
@@ -58,6 +63,8 @@ import {
 import {
   AccountInputDto,
   ChangeDecisionDto,
+  ProposeScheduleDto,
+  StopDecisionDto,
   DeclineOfferDto,
   LinkStudentsDto,
   ManualPaymentDto,
@@ -75,7 +82,6 @@ import {
 } from './pengelola.dto';
 
 const BUFFER_MINUTES = 15;
-const TEMP_PASSWORD = 'pintara123';
 
 @Injectable()
 export class PengelolaService {
@@ -86,6 +92,9 @@ export class PengelolaService {
     private readonly storage: StorageService,
     private readonly reports: ReportsService,
     private readonly reminders: RemindersService,
+    private readonly offerService: OffersService,
+    private readonly credentials: CredentialsService,
+    private readonly billing: BillingService,
   ) {}
 
   private registrationInclude = {
@@ -230,6 +239,8 @@ export class PengelolaService {
       initials: initials(user?.name ?? ''),
       role: 'Pengelola LBB',
       email: user?.email ?? '',
+      // Temuan #52: avatar pada layar Akun pengelola.
+      avatarUrl: user?.avatarUrl ?? null,
       tutors: { total: tutorsTotal, active: tutorsActive },
       students: { total: studentsTotal, active: studentsActive },
       failedNotifications,
@@ -689,12 +700,11 @@ export class PengelolaService {
       include: this.offerInclude,
     });
     await this.notifications.create(offer.tutor.userId, {
-      // Temuan #37a: penawaran ke tutor memakai jenis `pengingat` (bukan
-      // jenis khusus peran pengelola) agar ikon tutor tepat.
-      kind: 'pengingat',
+      // Temuan #41: tutor membuka penawaran langsung dari notifikasi.
+      kind: 'penawaran',
       title: 'Penawaran mengajar baru',
       body: `${offer.studentName} · ${offer.schedule}`,
-      to: '/tutor',
+      to: `/tutor/penawaran/${offer.id}`,
     });
     await this.notifications.logEvent({
       kind: 'penawaran-tutor',
@@ -707,7 +717,7 @@ export class PengelolaService {
           accountId: offer.tutor.userId,
         },
       ],
-      message: `Halo ${offer.tutor.user.name}, ada penawaran les ${offer.subjects.join(', ')} untuk ${offer.studentName} setiap ${offer.schedule}. Konfirmasi di PINTARA.`,
+      message: `Halo ${offer.tutor.user.name}, ada penawaran les ${offer.subjects.join(', ')} untuk ${offer.studentName} setiap ${offer.schedule}. Buka menu Penawaran di PINTARA untuk menerima atau menolak.`,
     });
     return serializeOffer(offer);
   }
@@ -722,44 +732,15 @@ export class PengelolaService {
   }
 
   async acceptOffer(id: string) {
-    const offer = await this.requireWaitingOffer(id);
-    const updated = await this.prisma.tutorOffer.update({
-      where: { id },
-      data: { status: 'diterima', answeredAt: new Date() },
-      include: this.offerInclude,
-    });
-    await this.notifications.create(updated.registration.parentId, {
-      kind: 'les',
-      title: 'Tutor menerima penawaran',
-      body: `${updated.studentName} · ${updated.tutor.user.name}`,
-      to: '/wali/pendaftaran/status',
-    });
-    return serializeOffer(updated);
+    // Temuan #41: dampak sama dengan tutor menjawab di aplikasi.
+    return this.offerService.accept(id, 'pengelola');
   }
 
   async declineOffer(id: string, dto: DeclineOfferDto) {
-    const offer = await this.requireWaitingOffer(id);
-    const updated = await this.prisma.tutorOffer.update({
-      where: { id },
-      data: {
-        status: 'ditolak',
-        answeredAt: new Date(),
-        declineReason: dto.reason,
-        declineNote: dto.note?.trim() || null,
-      },
-      include: this.offerInclude,
+    return this.offerService.decline(id, 'pengelola', {
+      reason: dto.reason,
+      note: dto.note,
     });
-    await this.prisma.registration.update({
-      where: { id: offer.registrationId },
-      data: {
-        matchedTutorId: null,
-        matchedAt: null,
-        declinedTutorIds: {
-          push: offer.tutorId,
-        },
-      },
-    });
-    return serializeOffer(updated);
   }
 
   async scheduleBoard() {
@@ -974,6 +955,276 @@ export class PengelolaService {
         },
       }),
     );
+  }
+
+  // =====================================================================
+  // Usulan jadwal (temuan #45)
+  // =====================================================================
+
+  // =====================================================================
+  // Konsultasi calon wali (temuan #44)
+  // =====================================================================
+
+  async createConsultation(dto: {
+    parentName: string;
+    whatsapp: string;
+    email?: string;
+    studentLevel?: string;
+    subjects?: string[];
+    district?: string;
+    message?: string;
+  }) {
+    const consultation = await this.prisma.consultation.create({
+      data: {
+        parentName: dto.parentName.trim(),
+        whatsapp: dto.whatsapp.trim(),
+        email: dto.email?.trim().toLowerCase() || null,
+        studentLevel: dto.studentLevel?.trim() || null,
+        subjects: dto.subjects ?? [],
+        district: dto.district?.trim() || null,
+        message: dto.message?.trim() || null,
+      },
+    });
+    await this.notifications.notifyRole('pengelola', {
+      // Laporan #44 memakai jenis `pendaftaran` yang sudah ada di frontend.
+      kind: 'pendaftaran',
+      title: 'Konsultasi baru dari landing page',
+      body: `${consultation.parentName} · ${consultation.whatsapp}`,
+      to: `/pengelola/konsultasi/${consultation.id}`,
+    });
+    return { id: consultation.id };
+  }
+
+  async consultations(status?: string) {
+    const rows = await this.prisma.consultation.findMany({
+      where: status ? { status } : undefined,
+      include: { student: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return rows.map(serializeConsultation);
+  }
+
+  async updateConsultation(
+    id: string,
+    dto: { status?: string; note?: string },
+  ) {
+    const row = await this.prisma.consultation.findUnique({ where: { id } });
+    if (!row) throw ApiException.notFound('Konsultasi tidak ditemukan');
+    const updated = await this.prisma.consultation.update({
+      where: { id },
+      data: {
+        ...(dto.status ? { status: dto.status } : {}),
+        ...(dto.note !== undefined ? { note: dto.note.trim() || null } : {}),
+      },
+      include: { student: true },
+    });
+    return serializeConsultation(updated);
+  }
+
+  /**
+   * Buat akun wali + siswa dari satu permintaan konsultasi. Bila email belum
+   * diisi, pengelola wajib melengkapinya lebih dulu lewat PATCH.
+   */
+  async createAccountFromConsultation(userId: string, id: string) {
+    const row = await this.prisma.consultation.findUnique({ where: { id } });
+    if (!row) throw ApiException.notFound('Konsultasi tidak ditemukan');
+    if (row.accountId) {
+      throw ApiException.conflict(
+        'already_processed',
+        'Akun untuk konsultasi ini sudah dibuat.',
+        { accountId: row.accountId },
+      );
+    }
+    if (!row.email) {
+      throw ApiException.unprocessable(
+        'Email konsultasi belum diisi. Lengkapi email sebelum membuat akun.',
+        [{ field: 'email', message: 'Email wajib diisi untuk membuat akun' }],
+      );
+    }
+    const email = row.email.toLowerCase();
+    const existing = await this.prisma.user.findUnique({ where: { email } });
+    if (existing) {
+      throw ApiException.conflict(
+        'duplicate_field',
+        'Email sudah dipakai akun lain.',
+        { field: 'email' },
+      );
+    }
+    const username = await this.uniqueUsername(
+      row.parentName || email.split('@')[0],
+    );
+    const name = row.parentName.trim();
+    const user = await this.prisma.user.create({
+      data: {
+        role: 'wali',
+        name,
+        email,
+        username,
+        whatsapp: row.whatsapp,
+        passwordHash: await bcrypt.hash(this.credentials.generatePassword(), 10),
+        mustChangePassword: true,
+      },
+    });
+    const updated = await this.prisma.consultation.update({
+      where: { id },
+      data: { accountId: user.id, status: 'jadi_akun' },
+      include: { student: true },
+    });
+    const credentialDelivery = await this.credentials.issue(user);
+    return {
+      ...serializeConsultation(updated),
+      account: { id: user.id, username: user.username, email: user.email },
+      credentialDelivery,
+    };
+  }
+
+  async proposeSchedule(id: string, dto: ProposeScheduleDto) {
+    const registration = await this.prisma.registration.findUnique({
+      where: { id },
+      include: { pair: true },
+    });
+    if (!registration) throw ApiException.notFound('Pendaftaran tidak ditemukan');
+    if (registration.pair) {
+      throw ApiException.conflict(
+        'already_processed',
+        'Pendaftaran sudah dipasangkan dengan tutor.',
+      );
+    }
+    if (registration.proposalStatus === 'menunggu') {
+      throw ApiException.conflict(
+        'proposal_pending',
+        'Masih ada usulan jadwal yang menunggu jawaban wali.',
+      );
+    }
+    const days = dto.days.map((day) => day.trim()).filter(Boolean);
+    if (!days.length) {
+      throw ApiException.unprocessable('Hari usulan wajib dipilih', [
+        { field: 'days', message: 'Pilih minimal satu hari' },
+      ]);
+    }
+    const unknown = days.filter((day) => !DAY_NAMES.includes(day as any));
+    if (unknown.length) {
+      throw ApiException.unprocessable('Hari usulan tidak dikenal', [
+        { field: 'days', message: `Hari tidak dikenal: ${unknown.join(', ')}` },
+      ]);
+    }
+    await this.prisma.registration.update({
+      where: { id },
+      data: {
+        proposalDays: days,
+        proposalStartTime: dto.startTime,
+        proposalNote: dto.note?.trim() || null,
+        proposalStatus: 'menunggu',
+        proposalAt: new Date(),
+        proposalDecisionAt: null,
+        proposalDecisionNote: null,
+      },
+    });
+    await this.notifications.create(registration.parentId, {
+      kind: 'les',
+      title: 'Usulan jadwal les baru',
+      body: `${days.join(', ')}, ${dto.startTime}. Buka status pendaftaran untuk menerima atau menolak.`,
+      to: `/wali/pendaftaran/${id}`,
+    });
+    const refreshed = await this.prisma.registration.findUnique({
+      where: { id },
+      include: this.registrationInclude,
+    });
+    return serializePengelolaRegistration(refreshed);
+  }
+
+  // =====================================================================
+  // Berhenti / cuti les (temuan #49)
+  // =====================================================================
+
+  async stopRequests(status?: string) {
+    const rows = await this.prisma.stopRequest.findMany({
+      where: status ? { status } : undefined,
+      include: {
+        student: true,
+        tutor: { include: { user: true } },
+        parent: true,
+        pair: { include: { sessions: true } },
+      },
+      orderBy: [{ status: 'asc' }, { submittedAt: 'desc' }],
+    });
+    return rows.map(serializeStopRequestRow);
+  }
+
+  async decideStopRequest(userId: string, id: string, dto: StopDecisionDto) {
+    const request = await this.prisma.stopRequest.findUnique({
+      where: { id },
+      include: {
+        student: true,
+        tutor: { include: { user: true } },
+        parent: true,
+        pair: true,
+      },
+    });
+    if (!request) throw ApiException.notFound('Pengajuan tidak ditemukan');
+    if (request.status !== 'menunggu') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Pengajuan sudah diputuskan.',
+      );
+    }
+    const approved = dto.decision === 'setujui';
+    const updated = await this.prisma.stopRequest.update({
+      where: { id },
+      data: {
+        status: approved ? 'disetujui' : 'ditolak',
+        decidedAt: new Date(),
+        decidedById: userId,
+        note: dto.note?.trim() || null,
+      },
+      include: { student: true, tutor: { include: { user: true } } },
+    });
+
+    if (approved) {
+      if (request.type === 'berhenti') {
+        // Pasangan selesai per tanggal efektif; sesi setelahnya dibatalkan.
+        await this.prisma.pair.update({
+          where: { id: request.pairId },
+          data: { status: 'selesai' },
+        });
+        await this.prisma.lessonSession.updateMany({
+          where: {
+            pairId: request.pairId,
+            start: { gte: request.effectiveFrom },
+            status: 'terjadwal',
+          },
+          data: { status: 'dibatalkan' },
+        });
+      } else if (request.until) {
+        await this.prisma.lessonSession.updateMany({
+          where: {
+            pairId: request.pairId,
+            start: { gte: request.effectiveFrom, lte: request.until },
+            status: 'terjadwal',
+          },
+          data: { status: 'dibatalkan' },
+        });
+      }
+      await this.notifications.create(request.tutor.userId, {
+        kind: 'jadwal',
+        title:
+          request.type === 'berhenti'
+            ? 'Les dihentikan oleh wali'
+            : 'Les cuti sementara',
+        body: `${request.student.name} · mulai ${stopDateLabel(request.effectiveFrom)}`,
+        to: '/tutor/jadwal',
+      });
+    }
+
+    await this.notifications.create(request.parentId, {
+      kind: 'jadwal',
+      title: approved
+        ? 'Pengajuan berhenti/cuti disetujui'
+        : 'Pengajuan berhenti/cuti ditolak',
+      body: `${request.student.name}${dto.note ? ` · ${dto.note.trim()}` : ''}`,
+      to: '/wali/jadwal',
+    });
+    return serializeStopRequestRow(updated);
   }
 
   async changeReview(id: string) {
@@ -1201,11 +1452,129 @@ export class PengelolaService {
     return ids.length;
   }
 
+  // =====================================================================
+  // Koreksi presensi (temuan #46)
+  // =====================================================================
+
+  async corrections(status?: string) {
+    const rows = await this.prisma.attendanceCorrection.findMany({
+      where: status ? { status } : undefined,
+      include: {
+        session: {
+          include: {
+            attendance: true,
+            pair: {
+              include: {
+                student: true,
+                tutor: { include: { user: true } },
+              },
+            },
+          },
+        },
+      },
+      orderBy: [{ status: 'asc' }, { submittedAt: 'desc' }],
+    });
+    return rows.map(serializeCorrection);
+  }
+
+  async decideCorrection(
+    userId: string,
+    id: string,
+    dto: { decision: 'setujui' | 'tolak'; note?: string },
+  ) {
+    const correction = await this.prisma.attendanceCorrection.findUnique({
+      where: { id },
+      include: {
+        session: { include: { attendance: true, pair: { include: { student: true } } } },
+      },
+    });
+    if (!correction) throw ApiException.notFound('Pengajuan tidak ditemukan');
+    if (correction.status !== 'menunggu') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Pengajuan koreksi sudah diputuskan.',
+      );
+    }
+    const record = correction.session.attendance;
+    if (!record) throw ApiException.notFound('Presensi tidak ditemukan');
+    if (record.finalizedAt) {
+      throw ApiException.conflict(
+        'already_finalized',
+        'Presensi sudah final.',
+      );
+    }
+    const approved = dto.decision === 'setujui';
+    const changes = (correction.changes ?? {}) as Record<string, any>;
+
+    if (approved) {
+      await this.prisma.attendanceRecord.update({
+        where: { id: record.id },
+        data: {
+          ...applyCorrection(changes),
+          // Temuan #46: data berubah, jadi wali harus memvalidasi ulang.
+          validation: 'belum_divalidasi',
+          validatedAt: null,
+          objectionAt: null,
+          objectionReason: null,
+          objectionCorrected: null,
+          objectionNote: null,
+          correctionId: correction.id,
+        },
+      });
+    }
+    const updated = await this.prisma.attendanceCorrection.update({
+      where: { id },
+      data: {
+        status: approved ? 'disetujui' : 'ditolak',
+        decidedAt: new Date(),
+        decidedById: userId,
+        note: dto.note?.trim() || null,
+      },
+      include: {
+        session: {
+          include: {
+            attendance: true,
+            pair: {
+              include: {
+                student: true,
+                tutor: { include: { user: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const tutorUserId = updated.session.pair.tutor?.userId;
+    if (tutorUserId) {
+      await this.notifications.create(tutorUserId, {
+        kind: 'presensi',
+        title: approved
+          ? 'Koreksi presensi disetujui'
+          : 'Koreksi presensi ditolak',
+        body: `${updated.session.subject} · ${updated.reason}`,
+        to: `/tutor/presensi/${updated.sessionId}`,
+      });
+    }
+    if (approved) {
+      const parentId = updated.session.pair.student.parentId;
+      if (parentId) {
+        await this.notifications.create(parentId, {
+          kind: 'validasi',
+          title: 'Presensi diperbarui, perlu validasi ulang',
+          body: `${updated.session.subject} · ${updated.session.pair.student.name}`,
+          to: `/wali/absensi/${updated.sessionId}`,
+        });
+      }
+    }
+    return serializeCorrection(updated);
+  }
+
   async objection(userId: string, sessionId: string) {
     const session = await this.prisma.lessonSession.findUnique({
       where: { id: sessionId },
       include: {
-        attendance: true,
+        attendance: { include: { correction: true } },
         pair: {
           include: {
             tutor: { include: { user: true } },
@@ -1285,6 +1654,8 @@ export class PengelolaService {
           include: {
             tutor: { include: { user: true } },
             payments: { orderBy: { paidAt: 'asc' }, include: { proofFile: true } },
+            // Temuan #50: status konfirmasi tutor tampil di Rincian Honor.
+            confirmation: true,
           },
         },
       },
@@ -1469,6 +1840,7 @@ export class PengelolaService {
       include: {
         tutor: { include: { user: true } },
         payments: { orderBy: { paidAt: 'asc' }, include: { proofFile: true } },
+        confirmation: true,
         recap: true,
       },
     });
@@ -1588,7 +1960,8 @@ export class PengelolaService {
     const username = await this.uniqueUsername(
       email ? email.split('@')[0] : name,
     );
-    const passwordHash = await bcrypt.hash(TEMP_PASSWORD, 10);
+    // Temuan #36: password acak sementara, dikirim setelah akun tersimpan.
+    const passwordHash = await bcrypt.hash(this.credentials.generatePassword(), 10);
     const tutor = await this.prisma.tutorProfile.create({
       data: {
         shortName: shortNameOf(name),
@@ -1618,7 +1991,9 @@ export class PengelolaService {
         pairs: { where: { status: 'aktif' }, include: { sessions: true } },
       },
     });
-    return serializeTutor(tutor);
+    const serialized = serializeTutor(tutor);
+    const credentialDelivery = await this.credentials.issue(tutor.user);
+    return { ...serialized, credentialDelivery };
   }
 
   async updateTutor(id: string, dto: TutorInputDto) {
@@ -1657,7 +2032,19 @@ export class PengelolaService {
         pairs: { where: { status: 'aktif' }, include: { sessions: true } },
       },
     });
-    return serializeTutor(tutor);
+    const serialized = serializeTutor(tutor);
+    const credentialDelivery = await this.credentials.issue(tutor.user);
+    return { ...serialized, credentialDelivery };
+  }
+
+  /** ID user dari profil tutor (dipakai unggah foto, temuan #52). */
+  async tutorUserId(id: string) {
+    const tutor = await this.prisma.tutorProfile.findUnique({
+      where: { id },
+      select: { userId: true },
+    });
+    if (!tutor) throw ApiException.notFound('Tutor tidak ditemukan');
+    return tutor.userId;
   }
 
   async setTutorStatus(id: string, status: 'aktif' | 'nonaktif') {
@@ -1824,7 +2211,7 @@ export class PengelolaService {
     const email = dto.email.trim().toLowerCase();
     const username = dto.username.trim().toLowerCase();
     await this.assertUniqueAccount(email, username);
-    const passwordHash = await bcrypt.hash(TEMP_PASSWORD, 10);
+    const passwordHash = await bcrypt.hash(this.credentials.generatePassword(), 10);
     const name = dto.name.trim();
     const user = await this.prisma.user.create({
       data: {
@@ -1854,7 +2241,9 @@ export class PengelolaService {
         },
       });
     }
-    return this.account(user.id);
+    const created = await this.account(user.id);
+    const credentialDelivery = await this.credentials.issue(user);
+    return { ...created, credentialDelivery };
   }
 
   async updateAccount(id: string, dto: AccountInputDto) {
@@ -1892,13 +2281,10 @@ export class PengelolaService {
   async resetAccountPassword(id: string) {
     const user = await this.prisma.user.findUnique({ where: { id } });
     if (!user) throw ApiException.notFound('Akun tidak ditemukan');
-    const passwordHash = await bcrypt.hash(TEMP_PASSWORD, 10);
-    await this.prisma.user.update({
-      where: { id },
-      data: { passwordHash },
-    });
-    // Password sementara hanya dikirim ke email; tidak pernah dikembalikan API.
-    return { email: user.email };
+    // Temuan #36: password acak baru, wajib diganti, dan benar-benar dikirim.
+    // Password sementara tidak pernah dikembalikan API.
+    const credentialDelivery = await this.credentials.issue(user);
+    return { email: user.email, credentialDelivery };
   }
 
   async setAccountStatus(id: string, status: 'aktif' | 'nonaktif') {
@@ -2204,6 +2590,12 @@ export class PengelolaService {
     const now = new Date();
     const current = monthStart(now);
     const active = month ? parseMonth(month) : current;
+    // Temuan #42: kapan periode ini terakhir diterbitkan, agar layar Laporan
+    // Keuangan bisa menampilkan "Diterbitkan <tanggal>" / tombol terbitkan.
+    const generated = await this.prisma.bill.aggregate({
+      where: { period: active },
+      _max: { createdAt: true },
+    });
     const bills = await this.prisma.bill.findMany({
       where: { period: { gte: active, lte: monthEnd(active) } },
       include: { items: true, payments: true, student: true },
@@ -2227,6 +2619,7 @@ export class PengelolaService {
     return {
       months: financeMonths(current),
       month: active,
+      generatedAt: generated._max.createdAt ?? null,
       total,
       paid: total - remaining,
       remaining,
@@ -2238,6 +2631,20 @@ export class PengelolaService {
         .filter((row) => row.status === 'lunas')
         .sort((a, b) => a.studentName.localeCompare(b.studentName)),
     };
+  }
+
+  // ---------- Tarif & penerbitan tagihan (temuan #42) ----------
+
+  tariffs() {
+    return this.billing.tariffs();
+  }
+
+  saveTariffs(rates: TariffInput[]) {
+    return this.billing.saveTariffs(rates);
+  }
+
+  issueBills(month?: string) {
+    return this.billing.issue(month);
   }
 
   async studentBill(id: string) {
@@ -2296,17 +2703,36 @@ export class PengelolaService {
         : dto.proof
           ? { ...dto.proof }
           : null;
-    await this.prisma.paymentTransaction.create({
-      data: {
-        billId: id,
-        billPeriod: bill.period,
-        amount: dto.amount,
-        method: dto.method,
-        status: 'berhasil',
-        paidAt: new Date(dto.paidAt),
-        ...(proof ? { manual: { proof } } : {}),
-      },
-    });
+    // Temuan #54: pembayaran manual juga mendapat nomor `TRX-…` agar layar
+    // Detail Pembayaran wali tidak menampilkan cuid.
+    const paidAt = new Date(dto.paidAt);
+    const ymd = `${paidAt.getFullYear()}${String(paidAt.getMonth() + 1).padStart(2, '0')}${String(paidAt.getDate()).padStart(2, '0')}`;
+    await withSequentialNumber(
+      `TRX-${ymd}-`,
+      4,
+      (prefix) =>
+        this.prisma.paymentTransaction
+          .findFirst({
+            where: { externalId: { startsWith: prefix } },
+            orderBy: { externalId: 'desc' },
+            select: { externalId: true },
+          })
+          .then((row) => (row?.externalId ? { number: row.externalId } : null)),
+      (externalId) =>
+        this.prisma.paymentTransaction.create({
+          data: {
+            billId: id,
+            billPeriod: bill.period,
+            amount: dto.amount,
+            method: dto.method,
+            status: 'berhasil',
+            paidAt,
+            externalId,
+            source: 'pengelola',
+            ...(proof ? { manual: { proof } } : {}),
+          },
+        }),
+    );
     const newPaid = paid + dto.amount;
     const status =
       newPaid >= total ? 'lunas' : newPaid > 0 ? 'sebagian' : 'belum_bayar';
@@ -2453,17 +2879,30 @@ export class PengelolaService {
         { reason: row.reason ?? 'kontak tidak valid', permanent: true },
       );
     }
+    // Temuan #39: kirim ulang benar-benar memanggil penyedia; status diambil
+    // dari hasilnya, bukan diasumsikan berhasil.
+    const result = await this.notifications.deliverLog(row);
     const updated = await this.prisma.notificationLog.update({
       where: { id },
       data: {
         attempts: row.attempts + 1,
         lastAttemptAt: now,
-        status: 'terkirim',
-        reason: null,
-        reasonShort: null,
+        status: result.status,
+        simulated: result.simulated,
+        reason: result.status === 'gagal' ? (result.reason ?? null) : null,
+        reasonShort:
+          result.status === 'gagal' ? (result.reasonShort ?? null) : null,
+        permanent: result.permanent ?? row.permanent,
         resentAt: now,
       },
     });
+    if (result.status === 'gagal') {
+      throw ApiException.conflict(
+        'resend_failed',
+        `Kirim ulang gagal: ${result.reason ?? 'penyedia menolak pesan'}.`,
+        { reason: result.reason ?? 'Penyedia menolak pesan', permanent: Boolean(updated.permanent) },
+      );
+    }
     return serializeNotificationLog(updated);
   }
 
@@ -2486,17 +2925,26 @@ export class PengelolaService {
         stillFailed += 1;
         continue;
       }
+      // Temuan #39: hasil per log mengikuti penyedia.
+      const result = await this.notifications.deliverLog(log);
       await this.prisma.notificationLog.update({
         where: { id: log.id },
         data: {
           attempts: log.attempts + 1,
           lastAttemptAt: now,
-          status: 'terkirim',
-          reason: null,
-          reasonShort: null,
+          status: result.status,
+          simulated: result.simulated,
+          reason: result.status === 'gagal' ? (result.reason ?? null) : null,
+          reasonShort:
+            result.status === 'gagal' ? (result.reasonShort ?? null) : null,
+          permanent: result.permanent ?? log.permanent,
           resentAt: now,
         },
       });
+      if (result.status === 'gagal') {
+        stillFailed += 1;
+        continue;
+      }
       const recipients = Array.isArray(log.recipients)
         ? (log.recipients as any[])
         : [];
@@ -2570,21 +3018,6 @@ export class PengelolaService {
 
   markAllRead(userId: string) {
     return this.notifications.markAllRead(userId);
-  }
-
-  private async requireWaitingOffer(id: string) {
-    const offer = await this.prisma.tutorOffer.findUnique({
-      where: { id },
-      include: this.offerInclude,
-    });
-    if (!offer) throw ApiException.notFound('Penawaran tidak ditemukan');
-    if (offer.status !== 'menunggu_konfirmasi') {
-      throw ApiException.conflict(
-        'already_answered',
-        'Jawaban tutor sudah dicatat.',
-      );
-    }
-    return offer;
   }
 
   private async buildOfferDraft(registration: any) {
@@ -2991,6 +3424,14 @@ function serializeHonorLine(line: any) {
           payments,
         }
       : {}),
+    // Temuan #50: konfirmasi tutor bahwa honor sudah diterima.
+    confirmation: line.confirmation
+      ? {
+          received: Boolean(line.confirmation.received),
+          ...(line.confirmation.note ? { note: line.confirmation.note } : {}),
+          confirmedAt: line.confirmation.confirmedAt,
+        }
+      : null,
   };
 }
 
@@ -3039,6 +3480,99 @@ function toSchedule(session: any) {
     day: session.day,
     start: session.start ?? session.startTime,
     end: session.end ?? session.endTime,
+  };
+}
+
+const stopDateLabel = (value: Date) =>
+  value.toLocaleDateString('id-ID', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
+
+function serializeStopRequestRow(request: any) {
+  return {
+    id: request.id,
+    studentId: request.studentId,
+    studentName: request.student?.name ?? '',
+    tutorName: request.tutor?.user?.name ?? '',
+    pairId: request.pairId,
+    type: request.type,
+    effectiveFrom: request.effectiveFrom,
+    until: request.until ?? null,
+    reason: request.reason,
+    status: request.status,
+    submittedAt: request.submittedAt,
+    ...(request.decidedAt ? { decidedAt: request.decidedAt } : {}),
+    ...(request.note ? { note: request.note } : {}),
+  };
+}
+
+function applyCorrection(changes: Record<string, any>) {
+  const data: Record<string, any> = {};
+  if (changes.held !== undefined) data.held = Boolean(changes.held);
+  if (changes.actualStart !== undefined) data.actualStart = changes.actualStart;
+  if (changes.actualEnd !== undefined) data.actualEnd = changes.actualEnd;
+  if (changes.studentPresent !== undefined) {
+    data.studentPresent = Boolean(changes.studentPresent);
+    data.studentAttendance = changes.studentPresent ? 'Hadir' : 'Tidak hadir';
+  }
+  if (changes.topic !== undefined) data.topic = changes.topic;
+  if (changes.notes !== undefined) data.notes = changes.notes;
+  if (changes.cancelReason !== undefined) {
+    data.cancelReason = changes.cancelReason;
+  }
+  return data;
+}
+
+function serializeCorrection(row: any) {
+  const session = row.session;
+  const record = session?.attendance;
+  return {
+    id: row.id,
+    sessionId: row.sessionId,
+    tutorId: row.tutorId,
+    tutorName: session?.pair?.tutor?.user?.name ?? '',
+    studentName: session?.pair?.student?.name ?? '',
+    subject: session?.subject ?? '',
+    start: session?.start ?? null,
+    changes: row.changes ?? {},
+    reason: row.reason,
+    status: row.status,
+    submittedAt: row.submittedAt,
+    ...(row.decidedAt ? { decidedAt: row.decidedAt } : {}),
+    ...(row.note ? { note: row.note } : {}),
+    current: record
+      ? {
+          held: record.held,
+          actualStart: record.actualStart,
+          actualEnd: record.actualEnd,
+          studentPresent: record.studentPresent,
+          topic: record.topic,
+          notes: record.notes,
+          cancelReason: record.cancelReason,
+          validation: record.validation,
+        }
+      : null,
+  };
+}
+
+function serializeConsultation(row: any) {
+  return {
+    id: row.id,
+    parentName: row.parentName,
+    whatsapp: row.whatsapp,
+    email: row.email ?? '',
+    studentLevel: row.studentLevel ?? '',
+    subjects: row.subjects ?? [],
+    district: row.district ?? '',
+    message: row.message ?? '',
+    status: row.status,
+    ...(row.note ? { note: row.note } : {}),
+    ...(row.accountId ? { accountId: row.accountId } : {}),
+    ...(row.student ? { studentName: row.student.name } : {}),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -3127,6 +3661,8 @@ function serializeNotificationLog(row: any) {
     recipients: row.recipients,
     sentAt: row.sentAt,
     status: row.status,
+    // Temuan #39: FE menandai log "Simulasi" selama penyedia belum ada.
+    simulated: Boolean(row.simulated),
     message: row.message,
     attempts: row.attempts,
     lastAttemptAt: row.lastAttemptAt,
