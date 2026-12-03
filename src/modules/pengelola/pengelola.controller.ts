@@ -374,12 +374,16 @@ export class PengelolaController {
 
   @Post('tagihan/:id/pembayaran')
   @HttpCode(200)
+  // Temuan #35: bukti pembayaran boleh dikirim sebagai multipart `proof`
+  // (seperti honor). JSON lama tanpa file tetap diterima.
+  @UseInterceptors(FileInterceptor('proof'))
   manualPayment(
     @CurrentUser() user: AuthUser,
     @Param('id') id: string,
     @Body() dto: ManualPaymentDto,
+    @UploadedFile() file?: Express.Multer.File,
   ) {
-    return this.pengelola.recordManualPayment(user.id, id, dto);
+    return this.pengelola.recordManualPayment(user.id, id, dto, file);
   }
 
   // ---------- Pengaturan Notifikasi ----------

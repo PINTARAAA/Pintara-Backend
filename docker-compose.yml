@@ -8,7 +8,8 @@ services:
       POSTGRES_PASSWORD: pintara
       POSTGRES_DB: pintara
     ports:
-      - "5432:5432"
+      # Temuan #10: jangan rebut port 5432 laptop yang sudah punya PostgreSQL.
+      - "${POSTGRES_PORT:-5432}:5432"
     volumes:
       - pintara_pg:/var/lib/postgresql/data
     healthcheck:
@@ -22,7 +23,7 @@ services:
     container_name: pintara-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
     volumes:
       - pintara_redis:/data
     healthcheck:

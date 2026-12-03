@@ -113,6 +113,9 @@ export function serializeStudent(student: any) {
       linkedStudents: student.parent?._count?.students ?? 1,
     },
     lessons,
+    // Temuan #36b: jumlah jadwal aktif eksplisit agar frontend tidak perlu
+    // menebak dari panjang `lessons`.
+    activeSchedules: lessons.length,
     status: accountStatus(student.isActive),
     ...(student.endedAt ? { endedAt: student.endedAt } : {}),
   };
@@ -188,7 +191,11 @@ export function serializeBillPayment(payment: any) {
     amount: payment.amount,
     method: paymentMethodOut(payment.method),
     status: payment.status,
-    createdAt: payment.createdAt,
+    // Temuan #35: frontend menampilkan `createdAt`. Untuk pembayaran manual
+    // `paidAt` diisi pengelola (bisa mundur), jadi tampilkan waktu bayar
+    // sebenarnya; transaksi gateway tetap memakai createdAt.
+    createdAt: payment.paidAt ?? payment.createdAt,
+    paidAt: payment.paidAt ?? payment.createdAt,
     ...(payment.manual ? { manual: payment.manual } : {}),
   };
 }

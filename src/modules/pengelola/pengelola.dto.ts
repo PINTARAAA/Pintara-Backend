@@ -77,6 +77,8 @@ export class RegistrationEditDto {
   @IsString() @IsOptional() school?: string;
   @IsString() @IsOptional() address?: string;
   @IsString() @IsOptional() parentName?: string;
+  // Temuan #17: sapaan boleh diperbaiki manual, tidak ditebak dari nama.
+  @IsString() @IsOptional() parentSalutation?: string;
   @IsString() @IsOptional() parentPhone?: string;
   @IsArray() @IsString({ each: true }) @IsOptional() subjects?: string[];
   @IsArray() @IsString({ each: true }) @IsOptional() days?: string[];
@@ -121,7 +123,11 @@ export class ManualPaymentDto {
   @Type(() => Number) @IsNumber() @Min(1) amount!: number;
   @IsString() @MinLength(1) paidAt!: string;
   @IsIn(['Tunai di LBB', 'Transfer bank']) method!: string;
+  // Bentuk lama (JSON): hanya nama + ukuran. Bila file dikirim sebagai
+  // multipart `proof`, nilai ini diabaikan.
   @IsOptional() @IsObject() proof?: { name?: string; size?: number };
+  // Temuan #35: rujukan file yang sudah diunggah (`POST /files`).
+  @IsString() @IsOptional() proofFileId?: string;
 }
 
 export class ReportDto {

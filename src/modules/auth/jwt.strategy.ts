@@ -31,7 +31,13 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     });
     if (!user) throw ApiException.unauthorized('Akun tidak ditemukan');
     if (!user.isActive) {
-      throw ApiException.forbidden('Akun Anda sedang dinonaktifkan');
+      // Temuan #7: sama dengan login supaya frontend bisa membedakan akun
+      // dinonaktifkan dari sekadar tidak punya akses, lalu logout + banner.
+      throw new ApiException(
+        403,
+        'account_inactive',
+        'Akun Anda sedang dinonaktifkan',
+      );
     }
     return {
       id: user.id,

@@ -147,6 +147,12 @@ mengikuti batas umum (`THROTTLE_LIMIT`, default 300 / 15 menit).
 ```
 
 Token tidak disimpan di server, sehingga logout cukup menghapus token di klien.
+Belum ada pencabutan token (temuan #9): token tetap sah sampai kedaluwarsa
+(`JWT_EXPIRES_IN`, default `7d`).
+
+Bila akun dinonaktifkan pengelola **setelah** login, setiap request dengan token
+lamanya dibalas `403 account_inactive` — sama dengan kode saat login — sehingga
+klien dapat langsung logout dan menampilkan banner (temuan #7).
 
 ---
 
@@ -254,8 +260,12 @@ jumlah "lewat jatuh tempo" tidak lagi ditulis di `description` (temuan #40c).
 
 | Method | Path | Keterangan |
 | --- | --- | --- |
-| GET | `/wali/profil` | Data singkat untuk form pendaftaran |
+| GET | `/wali/profil` | Data singkat untuk form pendaftaran (lihat catatan di bawah) |
 | GET | `/wali/akun` | Layar Akun (W8) |
+
+> **Status endpoint.** `GET /wali/profil` **dipertahankan sebagai alias** dari
+> `GET /wali/pendaftaran/defaults` (temuan #2) dan akan dihapus pada versi
+> berikutnya; gunakan `GET /wali/pendaftaran/defaults` untuk kode baru.
 
 `GET /wali/profil`:
 
@@ -293,7 +303,7 @@ jumlah "lewat jatuh tempo" tidak lagi ditulis di `description` (temuan #40c).
 | POST | `/wali/pendaftaran` | Kirim pendaftaran |
 | GET | `/wali/pendaftaran` | Daftar pendaftaran berjalan (**kontrak frontend**) |
 | GET | `/wali/pendaftaran/terbaru` | Status pendaftaran terbaru |
-| GET | `/wali/pendaftaran/:id` | Status pendaftaran tertentu |
+| GET | `/wali/pendaftaran/:id` | Status pendaftaran tertentu (`404` bila tak dikenal) |
 
 `POST /wali/pendaftaran` — body:
 
@@ -467,6 +477,10 @@ Beranda wali):
 }
 ```
 
+`pendingRequest` berisi pengajuan perubahan jadwal yang masih berjalan dan
+selalu membawa `tutor: { name, shortName }` yang terisi (temuan #24), bentuknya
+sama dengan objek pada `GET /wali/jadwal`.
+
 `POST /wali/pengajuan-jadwal`:
 
 ```json
@@ -616,6 +630,10 @@ NOT_FOUND` (bukan `403`) agar keberadaan ID tidak terbuka.
 `months` = daftar bulan yang memiliki data (terbaru dulu). Bila `bulan` tidak
 dikirim, default bulan berjalan.
 
+Sesi yang tidak terlaksana selalu membawa `cancelReason` berupa teks (temuan
+#30); bila tutor tidak mengisi alasan, backend memakai `"Tidak terlaksana"`
+sehingga kartu riwayat tidak tampil kosong.
+
 ### 3.7 Tagihan & Pembayaran
 
 | Method | Path | Keterangan |
@@ -623,7 +641,7 @@ dikirim, default bulan berjalan.
 | GET | `/wali/tagihan` | Tagihan prioritas + lainnya |
 | GET | `/wali/tagihan/:id` | Detail tagihan |
 | POST | `/wali/tagihan/:id/bayar` | Bayar (kontrak frontend) |
-| POST | `/wali/tagihan/:id/pembayaran` | Alias dari endpoint di atas |
+| POST | `/wali/tagihan/:id/pembayaran` | Alias dari endpoint di atas (deprecated) |
 | GET | `/wali/pembayaran` | Riwayat transaksi |
 | GET | `/wali/pembayaran/:trxId` | Hasil transaksi (id atau externalId) |
 
@@ -716,10 +734,14 @@ dikirim, default bulan berjalan.
 | GET | `/wali/notifikasi` |
 | POST | `/wali/notifikasi/:id/dibaca` |
 | POST | `/wali/notifikasi/dibaca-semua` |
-| POST | `/wali/notifikasi/:id/read` (alias) |
-| POST | `/wali/notifikasi/read-all` (alias) |
+| POST | `/wali/notifikasi/:id/read` (alias, deprecated) |
+| POST | `/wali/notifikasi/read-all` (alias, deprecated) |
 
-Lihat [Notifikasi](#9-notifikasi-semua-peran).
+Path kanonik adalah `/:id/dibaca` dan `/dibaca-semua`; alias `read`/`read-all`
+hanya dipertahankan demi kompatibilitas dan akan dihapus pada versi berikutnya
+(temuan #3).
+
+Lihat [Notifikasi](#6-notifikasi-semua-peran).
 
 ---
 
@@ -835,7 +857,11 @@ Bentuk sesi tutor (`serializeTutorSession`):
   "studentPresent": true,
   "topic": "Latihan soal",
   "notes": "…",
-  "attachment": { "name": "dokumentasi.pdf", "size": 12345 },
+  "attachment": {
+    "name": "dokumentasi.pdf",
+    "size": 12345,
+    "url": "/uploads/139ad3a4-….pdf"
+  },
   "submittedAt": "2026-11-26T05:20:31.009Z",
   "validation": "belum_divalidasi",
   "objection": { "reason": "…", "at": "…" },
@@ -846,6 +872,8 @@ Bentuk sesi tutor (`serializeTutorSession`):
 
 `validation`: `belum_divalidasi` | `sudah_divalidasi` | `keberatan`.
 `review` muncul setelah pengelola meninjau keberatan.
+`attachment.url` terisi bila berkas tertaut ke `File` hasil
+`POST /tutor/dokumentasi` (temuan #27).
 
 `GET /tutor/presensi/status?bulan=YYYY-MM`:
 
@@ -871,10 +899,14 @@ Bentuk sesi tutor (`serializeTutorSession`):
   "studentPresent": true,
   "topic": "Latihan soal",
   "notes": "Siswa aktif.",
-  "attachment": { "name": "dokumentasi.pdf", "size": 12345 },
+  "attachment": { "name": "dokumentasi.pdf", "size": 12345, "url": "/uploads/139ad3a4-….pdf" },
   "cancelReason": null
 }
 ```
+
+`attachment` menerima hasil `POST /tutor/dokumentasi` (`name`, `size`, dan
+`url` **atau** `id`); backend menautkannya ke `File` sehingga dapat dibuka
+kembali (temuan #27).
 
 Bila `held: false`, sertakan `cancelReason`. Mengirim ulang sesi yang sudah ada
 akan memperbarui presensi (kecuali sudah difinalisasi).
@@ -907,13 +939,18 @@ Dengan `STORAGE_DRIVER=s3`, `url` berupa URL publik/presigned.
 
 | Method | Path |
 | --- | --- |
-| GET | `/tutor/riwayat?bulan=YYYY-MM&siswa=<studentId>` |
+| GET | `/tutor/riwayat?bulan=YYYY-MM&siswa=<nama siswa>` |
+
+`students` adalah **array nama** (bukan objek `{ id, name }`) dan filter `siswa`
+memakai nama tersebut, sama dengan yang dikirim server (temuan #26).
+`months` hanya berisi bulan yang sudah berjalan (≤ bulan ini), sehingga bulan
+depan yang masih kosong tidak ikut muncul.
 
 ```json
 {
   "months": ["2026-11-30T17:00:00.000Z", "2026-10-31T17:00:00.000Z"],
   "month": "2026-10-31T17:00:00.000Z",
-  "students": [{ "id": "s-aisyah", "name": "Aisyah Putri" }],
+  "students": ["Aisyah Putri", "Dimas Pratama", "Rizky Ananda"],
   "student": null,
   "sessions": [ /* sesi tutor */ ],
   "summary": {
@@ -1004,8 +1041,8 @@ already_processed` dengan `details.requestId` (temuan #25).
 | GET | `/tutor/notifikasi` |
 | POST | `/tutor/notifikasi/:id/dibaca` |
 | POST | `/tutor/notifikasi/dibaca-semua` |
-| POST | `/tutor/notifikasi/:id/read` (alias) |
-| POST | `/tutor/notifikasi/read-all` (alias) |
+| POST | `/tutor/notifikasi/:id/read` (alias, deprecated) |
+| POST | `/tutor/notifikasi/read-all` (alias, deprecated) |
 
 ---
 
@@ -1074,7 +1111,7 @@ Semua endpoint memerlukan role `pengelola`.
 
 | Method | Path | Keterangan |
 | --- | --- | --- |
-| GET | `/pengelola/pendaftaran?status=&q=&level=` | Daftar + hitungan per status |
+| GET | `/pengelola/pendaftaran?status=&q=&level=` | Daftar + hitungan per status, terbaru dulu |
 | GET | `/pengelola/pendaftaran/:id` | Detail |
 | PUT | `/pengelola/pendaftaran/:id` | Perbaiki data sebelum verifikasi (temuan #18) |
 | POST | `/pengelola/pendaftaran/:id/verifikasi` | Verifikasi |
@@ -1084,8 +1121,19 @@ Semua endpoint memerlukan role `pengelola`.
 `menunggu_verifikasi`; setelah diverifikasi data terkunci dan endpoint
 mengembalikan `409 already_processed`. Semua field opsional, hanya yang dikirim
 yang diubah (`studentName`, `grade` seperti `"6 SD"`, `school`, `address`,
-`parentName`, `parentPhone`, `subjects`, `days`, `startTime`, `frequency`,
-`notes`). Respons sama dengan `GET /pengelola/pendaftaran/:id`.
+`parentName`, `parentSalutation`, `parentPhone`, `subjects`, `days`,
+`startTime`, `frequency`, `notes`). Respons sama dengan
+`GET /pengelola/pendaftaran/:id`.
+
+`parentSalutation` (`"Bapak"` / `"Ibu"`) mengoreksi sapaan secara eksplisit.
+Tanpa field itu, mengubah `parentName` **tidak** menimpa sapaan yang sudah
+tersimpan; backend hanya menebak dari nama bila pendaftaran belum punya sapaan
+(temuan #17).
+
+Urutan `items`: status `menunggu_verifikasi` memakai `submittedAt desc`;
+`terverifikasi` memakai `verifiedAt desc`; `ditolak` memakai `rejectedAt desc`
+(dengan `submittedAt desc` sebagai cadangan) sehingga cocok dengan label
+"Diurutkan dari yang terbaru" (temuan #16).
 
 `GET /pengelola/pendaftaran`:
 
@@ -1662,8 +1710,8 @@ terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
 | GET | `/pengelola/notifikasi` |
 | POST | `/pengelola/notifikasi/:id/dibaca` |
 | POST | `/pengelola/notifikasi/dibaca-semua` |
-| POST | `/pengelola/notifikasi/:id/read` (alias) |
-| POST | `/pengelola/notifikasi/read-all` (alias) |
+| POST | `/pengelola/notifikasi/:id/read` (alias, deprecated) |
+| POST | `/pengelola/notifikasi/read-all` (alias, deprecated) |
 
 ### 5.10 Data Master · Tutor & Siswa
 
@@ -1758,9 +1806,14 @@ terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
       "tutorName": "Kak Budi Santoso"
     }
   ],
+  "activeSchedules": 1,
   "status": "aktif"
 }
 ```
+
+`lessons` hanya berisi jadwal dari pasangan (**pair**) yang masih `aktif`, dan
+`activeSchedules` adalah jumlahnya, sehingga angka "Jadwal Aktif" di layar
+selalu konsisten dengan daftar yang ditampilkan (temuan #36b).
 
 Aturan: tutor/siswa **tidak pernah dihapus**, hanya dinonaktifkan. Penonaktifan
 ditolak `409 active_schedule` bila masih ada jadwal les aktif:
@@ -1973,20 +2026,33 @@ nilai diestimasi dari presensi final bulan itu.
 }
 ```
 
-`POST /pengelola/tagihan/:id/pembayaran` body `ManualPaymentInput`:
+`POST /pengelola/tagihan/:id/pembayaran` — `multipart/form-data` (disarankan)
+atau JSON:
 
-```json
-{
-  "amount": 150000,
-  "paidAt": "2026-11-26T00:00:00.000Z",
-  "method": "Tunai di LBB",
-  "proof": { "name": "bukti.jpg", "size": 120000 }
-}
+| Field | Wajib | Keterangan |
+| --- | --- | --- |
+| `amount` | ya | nominal yang dibayar, `> 0` dan `<=` sisa tagihan |
+| `paidAt` | ya | tanggal pembayaran (ISO-8601) |
+| `method` | ya | `Tunai di LBB` \| `Transfer bank` |
+| `proof` | tidak | berkas bukti (JPG/PNG/PDF, maks. 5 MB) — hanya saat multipart |
+| `proofFileId` | tidak | id `File` hasil unggahan lain sebagai ganti berkas |
+| `proof` (JSON) | tidak | bentuk lama `{ "name", "size" }`, tetap diterima |
+
+```bash
+curl -X POST http://localhost:4000/pengelola/tagihan/bill-aisyah-current/pembayaran \
+  -H "Authorization: Bearer $TOKEN" \
+  -F "amount=150000" \
+  -F "paidAt=2026-11-26T00:00:00.000Z" \
+  -F "method=Tunai di LBB" \
+  -F "proof=@bukti.jpg"
 ```
 
-Nominal harus `> 0` dan `<= sisa tagihan`, jika tidak → `422 VALIDATION_ERROR`
-dengan `details.remaining`. Respons berupa `StudentBill` terbaru. Wali pemilik
-tagihan menerima notifikasi `pembayaran`.
+Nominal tidak valid → `400 BAD_REQUEST` dengan `details: { remaining }`, sama
+dengan endpoint bayar wali (temuan #35). Respons berupa `StudentBill` terbaru;
+setiap `payments[]` membawa `manual.proof.{ name, size, url }` bila bukti
+dilampirkan, dan `createdAt` diisi `paidAt` agar tanggal yang tampil adalah
+tanggal pembayaran sebenarnya. Wali pemilik tagihan menerima notifikasi
+`pembayaran`.
 
 `POST /pengelola/laporan-keuangan/unduh` body `ReportInput`:
 
@@ -2147,6 +2213,10 @@ pada tipe frontend; backend menyimpannya sebagai string bebas).
 ```json
 { "ok": true }
 ```
+
+ID yang tidak ada atau bukan milik pengguna yang sedang login dibalas
+`404 NOT_FOUND` (temuan #38), sehingga klien tidak perlu menebak apakah aksi
+benar-benar terjadi.
 
 ### POST `/{peran}/notifikasi/dibaca-semua`
 

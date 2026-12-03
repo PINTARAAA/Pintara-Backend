@@ -45,7 +45,8 @@ export class WaliService {
   ) {}
 
   private lessonInclude = {
-    attendance: true,
+    // Temuan #27: sertakan berkas dokumentasi agar url-nya bisa dibuka.
+    attendance: { include: { attachment: true } },
     pair: {
       include: {
         student: { include: { parent: true } },
@@ -255,6 +256,30 @@ export class WaliService {
       );
     }
 
+    // Temuan #17: sapaan diambil dari data yang sudah ada (profil siswa ini,
+    // saudaranya, atau pilihan pengguna) sebelum menebak dari nama.
+    const siblingSalutation = (
+      await this.prisma.student.findFirst({
+        where: { parentId: userId, salutation: { not: null } },
+        select: { salutation: true },
+        orderBy: { createdAt: 'asc' },
+      })
+    )?.salutation;
+    // Sapaan juga bisa diambil dari pendaftaran sebelumnya (mis. wali yang
+    // pernah ditolak lalu mendaftar lagi), supaya tidak jatuh ke tebakan nama.
+    const previousSalutation = (
+      await this.prisma.registration.findFirst({
+        where: { parentId: userId, parentSalutation: { not: null } },
+        select: { parentSalutation: true },
+        orderBy: { submittedAt: 'desc' },
+      })
+    )?.parentSalutation;
+    let knownSalutation: string | null =
+      dto.parentSalutation ??
+      siblingSalutation ??
+      previousSalutation ??
+      null;
+
     const [grade, level] = parseGrade(dto.grade);
     let student = await this.prisma.student.findFirst({
       where: {
@@ -262,6 +287,7 @@ export class WaliService {
         name: { equals: dto.studentName.trim(), mode: 'insensitive' },
       },
     });
+    knownSalutation = student?.salutation ?? knownSalutation;
     if (student) {
       student = await this.prisma.student.update({
         where: { id: student.id },
@@ -270,6 +296,7 @@ export class WaliService {
           level,
           school: dto.school,
           address: dto.address,
+          ...(knownSalutation ? { salutation: knownSalutation } : {}),
         },
       });
     } else {
@@ -281,6 +308,7 @@ export class WaliService {
           level,
           school: dto.school,
           address: dto.address,
+          ...(knownSalutation ? { salutation: knownSalutation } : {}),
         },
       });
     }
@@ -301,7 +329,10 @@ export class WaliService {
         school: dto.school,
         address: dto.address,
         parentName: dto.parentName,
-        parentSalutation: guessSalutation(dto.parentName),
+        // Temuan #17: pakai sapaan dari profil siswa/wali yang sudah tersimpan
+        // agar "Yuni Lestari" tidak ditebak "Bapak".
+        parentSalutation:
+          knownSalutation ?? guessSalutation(dto.parentName),
         parentWhatsapp: dto.parentPhone,
         parentEmail: user?.email,
         subjects: dto.subjects,
@@ -363,6 +394,12 @@ export class WaliService {
       },
     });
     const contact = await this.settings.lbbContact();
+    // Temuan #15: `id` yang tidak ada / milik wali lain tidak lagi dibalas
+    // `{ registration: null }`, supaya frontend bisa membedakan "belum pernah
+    // daftar" dari "ID tidak ditemukan". Tanpa `id` (terbaru) tetap null.
+    if (id && !registration) {
+      throw ApiException.notFound('Pendaftaran tidak ditemukan');
+    }
     return {
       registration: registration
         ? serializeRegistrationForWali(registration, contact)
@@ -496,6 +533,8 @@ export class WaliService {
             sessions: true,
             changeRequests: {
               where: { status: { in: ['ditinjau_pengelola', 'konfirmasi_tutor'] } },
+              // Temuan #24: tanpa include ini `pendingRequest.tutor` kosong.
+              include: { tutor: { include: { user: true } } },
               orderBy: { submittedAt: 'desc' },
             },
           },

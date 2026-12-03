@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
+import { ApiException } from '../../common/errors';
 
 /**
  * Jenis notifikasi dalam aplikasi. Union ini mencakup seluruh jenis yang
@@ -153,6 +154,13 @@ export class NotificationsService {
   }
 
   async markRead(userId: string, id: string) {
+    // Temuan #38: notifikasi milik pengguna lain / ID salah harus 404, bukan
+    // diam-diam sukses, agar frontend bisa menampilkan state error.
+    const owned = await this.prisma.notification.findFirst({
+      where: { id, userId },
+      select: { id: true },
+    });
+    if (!owned) throw ApiException.notFound('Notifikasi tidak ditemukan');
     await this.prisma.notification.updateMany({
       where: { id, userId, readAt: null },
       data: { readAt: new Date() },

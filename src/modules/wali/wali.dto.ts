@@ -13,6 +13,8 @@ import {
 export class PendaftaranDto {
   @IsString() @MinLength(1) parentName!: string;
   @IsString() @MinLength(1) parentPhone!: string;
+  // Temuan #17: opsional; frontend boleh mengirim sapaan pilihan pengguna.
+  @IsString() @IsOptional() parentSalutation?: string;
   @IsString() @MinLength(1) studentName!: string;
   @IsString() @MinLength(1) grade!: string;
   @IsString() @MinLength(1) school!: string;

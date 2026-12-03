@@ -41,7 +41,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | auth | `GET /auth/me` | ✅ | tambahan backend |
 | health | `GET /health` | ✅ | tambahan backend |
 | wali | `GET /wali/dashboard` | ✅ | |
-| wali | `GET /wali/profil` | ✅ | |
+| wali | `GET /wali/profil` | ✅ | alias dari `/wali/pendaftaran/defaults` (#2, deprecated) |
 | wali | `GET /wali/akun` | ✅ | |
 | wali | `POST /wali/pendaftaran` | ✅ | |
 | wali | `GET /wali/pendaftaran/terbaru` | ✅ | |
@@ -60,7 +60,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | wali | `GET /wali/riwayat-les` | ✅ | |
 | wali | `GET /wali/tagihan` | ✅ | |
 | wali | `GET /wali/tagihan/${id}` | ✅ | |
-| wali | `POST /wali/tagihan/${id}/bayar` | ✅ **alias** | kanonik: `/wali/tagihan/:id/pembayaran` |
+| wali | `POST /wali/tagihan/${id}/bayar` | ✅ **alias** | kanonik: `/wali/tagihan/:id/pembayaran` (#3) |
 | wali | `GET /wali/pembayaran` | ✅ | |
 | wali | `GET /wali/pembayaran/${trxId}` | ✅ | terima `id` atau `externalId` |
 | wali | `GET /wali/notifikasi` | ✅ | |
@@ -73,7 +73,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | tutor | `GET /tutor/presensi/${id}` | ✅ | |
 | tutor | `POST /tutor/presensi/${id}` | ✅ | |
 | tutor | `POST /tutor/dokumentasi` | ✅ | multipart `file` |
-| tutor | `GET /tutor/riwayat` | ✅ | |
+| tutor | `GET /tutor/riwayat` | ✅ | `siswa` = nama siswa, `students` array nama (#26) |
 | tutor | `GET /tutor/jadwal` | ✅ | query `?minggu=` |
 | tutor | `GET /tutor/jadwal/${id}` | ✅ | |
 | tutor | `POST /tutor/pengajuan-jadwal` | ✅ | tambahan backend |
@@ -118,7 +118,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | pengelola | `PUT /pengelola/tutor/:id` | ✅ | |
 | pengelola | `PATCH /pengelola/tutor/:id/status` | ✅ | `409` bila jadwal aktif |
 | pengelola | `GET /pengelola/siswa` | ✅ | query `query`, `subject`, `district`, `status` |
-| pengelola | `GET /pengelola/siswa/:id` | ✅ | |
+| pengelola | `GET /pengelola/siswa/:id` | ✅ | `lessons` hanya pasangan aktif (#36b) |
 | pengelola | `PATCH /pengelola/siswa/:id/status` | ✅ | `409` bila jadwal aktif |
 | pengelola | `GET /pengelola/akun` | ✅ | query `peran`, `q` |
 | pengelola | `GET /pengelola/akun/siswa` | ✅ | siswa aktif untuk tautan |
@@ -132,7 +132,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | pengelola | `GET /pengelola/laporan-keuangan` | ✅ | query `bulan` |
 | pengelola | `GET /pengelola/tagihan` | ✅ | query `bulan` |
 | pengelola | `GET /pengelola/tagihan/:id` | ✅ | |
-| pengelola | `POST /pengelola/tagihan/:id/pembayaran` | ✅ | body `ManualPaymentInput` |
+| pengelola | `POST /pengelola/tagihan/:id/pembayaran` | ✅ | JSON atau multipart `proof` (#35) |
 | pengelola | `POST /pengelola/laporan-keuangan/unduh` | ✅ | PDF/XLSX nyata |
 | pengelola | `GET /pengelola/pengaturan-notifikasi` | ✅ | |
 | pengelola | `GET /pengelola/pengaturan-notifikasi/:id` | ✅ | |
@@ -143,7 +143,12 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | pengelola | `POST /pengelola/riwayat-notifikasi/kirim-ulang` | ✅ | kirim ulang semua gagal |
 
 Alias notifikasi: `POST .../notifikasi/:id/read` dan
-`POST .../notifikasi/read-all` juga tersedia untuk ketiga peran.
+`POST .../notifikasi/read-all` juga tersedia untuk ketiga peran, tetapi
+**deprecated** (temuan #3). Path kanonik tetap `/:id/dibaca` dan
+`/dibaca-semua`. `GET /wali/profil`, `POST /wali/tagihan/:id/pembayaran`,
+`GET /wali/jadwal/:id`, dan `GET /wali/jadwal/rutin/:id` juga dipertahankan
+sebagai alias kanonik ganda; keduanya belum dihapus agar frontend tidak perlu
+berubah.
 
 ## Pemetaan Tipe
 
@@ -185,7 +190,7 @@ Alias notifikasi: `POST .../notifikasi/:id/read` dan
 | `AttendanceStatusOverview` | `GET /tutor/presensi/status` | `{ months, month, total, disputed, waiting, notCollected, verified }` |
 | `AttendanceRecord` | di dalam `record` | `{ held, actualStart, actualEnd, studentPresent, topic, notes, attachment, submittedAt, validation, … }` |
 | `AttendanceInput` | `POST /tutor/presensi/:id` | body `AttendanceDto` |
-| `TutorHistory` | `GET /tutor/riwayat` | `{ months, month, students, student, sessions, summary }` |
+| `TutorHistory` | `GET /tutor/riwayat` | `{ months, month, students: string[], student, sessions, summary }` |
 | `TutorSchedule` | `GET /tutor/jadwal` | `{ week, weeks, days, freeDays }` |
 | `TutorScheduleDay` | di dalam `days` | `{ date, sessions }` |
 | `TutorScheduleSession` | di dalam `sessions` | `{ id, routineId, subject, start, end, student:{name,grade}, address, shortAddress }` |
@@ -238,7 +243,7 @@ Alias notifikasi: `POST .../notifikasi/:id/read` dan
 | `Tutor` | `GET /pengelola/tutor/:id` | `TutorRow` + `phone, email, education, days, from, until, address, pickup, joinedAt, activeStudents, activeSchedules` |
 | `TutorInput` | `POST/PUT /pengelola/tutor` | `{ name, phone?, email?, education?, subjects, levels, days, from, until, address?, rate }` |
 | `StudentRow` | `GET /pengelola/siswa` | `{ id, name, grade, subjects, status, endedAt?, tutorNames }` |
-| `Student` | `GET /pengelola/siswa/:id` | `{ id, name, grade, school, address, district, subjects, needs, guardian, lessons, status, endedAt? }` |
+| `Student` | `GET /pengelola/siswa/:id` | `{ id, name, grade, school, address, district, subjects, needs, guardian, lessons, activeSchedules, status, endedAt? }` |
 | `AccountList` | `GET /pengelola/akun` | `{ counts: { wali, tutor, pengelola }, items: AccountRow[] }` |
 | `AccountRow` | di dalam `items` | `{ id, role, name, email, status, students }` |
 | `AccountDetail` | `GET /pengelola/akun/:id` | `Account` + `students: LinkedStudent[]` |
@@ -253,8 +258,8 @@ Alias notifikasi: `POST .../notifikasi/:id/read` dan
 | `StudentBillList` | `GET /pengelola/tagihan` | `{ months, month, total, paid, remaining, unpaid, partial, paidOff }` |
 | `StudentBillRow` | di dalam daftar | `{ id, studentName, sessions, dueDate, total, remaining, status }` |
 | `StudentBill` | `GET /pengelola/tagihan/:id` | `{ id, number, studentName, guardianName, period, dueDate, items, payments }` |
-| `BillPayment` | di dalam `payments` | `{ id, amount, method, status, createdAt, manual? }` |
-| `ManualPaymentInput` | `POST /pengelola/tagihan/:id/pembayaran` | `{ amount, paidAt, method, proof? }` |
+| `BillPayment` | di dalam `payments` | `{ id, amount, method, status, createdAt, paidAt, manual? }` — `createdAt` = tanggal bayar (#35) |
+| `ManualPaymentInput` | `POST /pengelola/tagihan/:id/pembayaran` | `{ amount, paidAt, method, proof? }`; `proof` boleh berkas multipart, `proofFileId`, atau objek `{ name, size }` lama |
 | `ReportInput` / `ReportFile` | `POST /pengelola/laporan-keuangan/unduh` | `{ month, type, format }` → `{ name, size, url }` |
 | `NotificationSetting` | `GET/PUT /pengelola/pengaturan-notifikasi` | `{ id, group, title, screenTitle, recipient, trigger, activeNote, enabled, channel, timing, template, variables, sample, previewNote }` |
 | `SettingInput` | `PUT /pengelola/pengaturan-notifikasi/:id` | `{ enabled?, channel?, timing?, template? }` |
@@ -369,6 +374,47 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
 29. **Notifikasi `kind`.** Nilai `kind` selalu salah satu daftar peran penerima
     (wali, tutor, pengelola); jenis di luar itu tampil dengan ikon lonceng.
     Seed sudah disesuaikan.
+30. **Alias & deprecation (#2, #3).** Endpoint ganda tidak dihapus agar frontend
+    tetap berjalan; yang non-kanonik ditandai *deprecated* di `docs/API.md`.
+    Path yang dipakai frontend (`notifikasi/:id/dibaca`, `/dibaca-semua`,
+    `/wali/tagihan/:id/bayar`, `/wali/jadwal/:id`) tetap kanonik/didukung.
+31. **Akun nonaktif (#7).** `JwtStrategy` membalas `403 account_inactive` (bukan
+    `FORBIDDEN`) sehingga frontend dapat logout dan menampilkan banner per akun.
+    Pencabutan token saat logout (#9) tidak diterapkan; token berlaku sampai
+    `JWT_EXPIRES_IN`.
+32. **Konfigurasi lokal (#10–#12).** `docker-compose.yml` memakai
+    `POSTGRES_PORT`/`REDIS_PORT` dari `.env`; `.env.example` mengizinkan origin
+    `5173,5174`; konfigurasi Prisma pindah ke `prisma.config.ts` (siap Prisma 7,
+    memuat `.env` sendiri).
+33. **Pendaftaran tak dikenal (#15).** `GET /wali/pendaftaran/:id` membalas `404
+    NOT_FOUND` bila id diberikan tetapi bukan milik wali; tanpa id
+    (`/terbaru`) tetap `200` dengan `registration: null`.
+34. **Urutan pendaftaran (#16).** `submittedAt desc` untuk
+    `menunggu_verifikasi`, `verifiedAt desc` untuk `terverifikasi`,
+    `rejectedAt desc` untuk `ditolak`.
+35. **Sapaan wali (#17).** Urutan sumber: `PUT` dengan `parentSalutation` →
+    `Student.salutation` → `Registration.parentSalutation` terakhir →
+    `guessSalutation(parentName)`. Hasil tebakan disimpan ke `Student.salutation`
+    agar konsisten di semua layar; mengubah `parentName` tidak menimpa sapaan
+    yang sudah ada.
+36. **Detail jadwal wali (#24).** `pendingRequest.tutor` selalu terisi
+    (`{ name, shortName }`) dengan menyertakan relasi tutor.
+37. **Bulan presensi tutor (#26).** `months` dibatasi sampai bulan berjalan;
+    `GET /tutor/riwayat` memakai `students: string[]` dan filter `siswa=<nama>`.
+38. **Berkas dokumentasi (#27).** `AttendanceDto.attachment` menerima `url` atau
+    `id` hasil `POST /tutor/dokumentasi`; backend menyimpan `attachmentId` dan
+    serializer mengembalikan `attachment.url`.
+39. **Sesi batal (#30).** `cancelReason` selalu ada bila `held === false`
+    (fallback `"Tidak terlaksana"`).
+40. **Bukti bayar tagihan (#35).** `POST /pengelola/tagihan/:id/pembayaran`
+    menerima multipart `proof`, `proofFileId`, atau bentuk JSON lama. Nominal
+    tidak valid → `400 BAD_REQUEST` + `details.remaining` (dulu `422`).
+    `BillPayment.createdAt` diisi `paidAt` agar tanggal pembayaran tampil benar;
+    `paidAt` juga dikirim.
+41. **Jadwal aktif siswa (#36b).** `GET /pengelola/siswa/:id` hanya memuat
+    `lessons` dari pasangan `aktif` dan menambahkan `activeSchedules`.
+42. **Tandai dibaca (#38).** ID notifikasi yang tidak ada / bukan milik pengguna
+    → `404 NOT_FOUND` (dulu `200 { ok: true }`).
 
 ## Ringkasan Parity
 

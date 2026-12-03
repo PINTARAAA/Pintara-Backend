@@ -14,6 +14,10 @@ import {
 class AttachmentDto {
   @IsString() @MinLength(1) name!: string;
   @IsNumber() @Min(1) size!: number;
+  // Temuan #27: frontend boleh mengirim referensi file hasil unggah agar
+  // backend menyimpan `attachmentId`, bukan sekadar nama + ukuran.
+  @IsString() @IsOptional() id?: string;
+  @IsString() @IsOptional() url?: string;
 }
 
 export class AttendanceDto {

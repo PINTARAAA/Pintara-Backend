@@ -91,6 +91,10 @@ docker compose up -d postgres redis
 docker compose --profile storage up -d minio
 ```
 
+Port host PostgreSQL dan Redis dapat diubah lewat `POSTGRES_PORT` / `REDIS_PORT`
+di `.env` (default `5432` / `6379`), sehingga tidak bentrok dengan PostgreSQL
+yang sudah terpasang di mesin (temuan #10).
+
 ### 2. Install & konfigurasi
 
 ```bash
@@ -98,7 +102,8 @@ npm install
 cp .env.example .env
 ```
 
-Sesuaikan `DATABASE_URL`, `JWT_SECRET`, dan `REDIS_URL` di `.env`.
+Sesuaikan `DATABASE_URL`, `JWT_SECRET`, dan `REDIS_URL` di `.env`. Bila port
+host Docker diubah, sesuaikan juga port pada `DATABASE_URL`/`REDIS_URL`.
 
 ### 3. Migrasi & seed
 
@@ -106,6 +111,11 @@ Sesuaikan `DATABASE_URL`, `JWT_SECRET`, dan `REDIS_URL` di `.env`.
 npx prisma migrate dev      # buat/terapkan migrasi + generate client
 npx prisma db seed          # isi data demo
 ```
+
+Konfigurasi Prisma (lokasi skema, folder migrasi, perintah seed) berada di
+`prisma.config.ts`, bukan lagi `package.json#prisma`, agar siap untuk Prisma 7
+(temuan #12). Karena Prisma berhenti memuat `.env` otomatis ketika file config
+ada, `prisma.config.ts` memuat `.env` sendiri.
 
 Atau reset total:
 
@@ -172,7 +182,11 @@ REDIS_URL="redis://localhost:6379"
 JWT_SECRET="ganti-dengan-string-acak-minimal-16-karakter"
 JWT_EXPIRES_IN=7d
 
-CORS_ORIGIN=http://localhost:5173
+# Port host Docker (opsional, dipakai docker-compose.yml)
+POSTGRES_PORT=5432
+REDIS_PORT=6379
+
+CORS_ORIGIN=http://localhost:5173,http://localhost:5174
 THROTTLE_TTL=900          # detik
 THROTTLE_LIMIT=300        # request per TTL per IP
 AUTH_THROTTLE_LIMIT=20    # request login per TTL per IP
@@ -192,7 +206,9 @@ S3_FORCE_PATH_STYLE=true
 S3_PUBLIC_BASE_URL=
 ```
 
-`CORS_ORIGIN` menerima beberapa origin dipisah koma.
+`CORS_ORIGIN` menerima beberapa origin dipisah koma. Default `.env.example`
+menyertakan `5174` karena Vite otomatis pindah port bila `5173` terpakai
+(temuan #11).
 
 ### Perilaku Redis
 

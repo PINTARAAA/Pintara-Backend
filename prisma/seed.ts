@@ -209,9 +209,12 @@ async function main() {
     orderBy: { start: 'desc' },
   });
   const latestByPair = new Set<string>();
+  const seenByPair = new Map<string, number>();
   for (const [index, lesson] of past.entries()) {
     const firstForPair = !latestByPair.has(lesson.pairId);
     latestByPair.add(lesson.pairId);
+    const pairIndex = seenByPair.get(lesson.pairId) ?? 0;
+    seenByPair.set(lesson.pairId, pairIndex + 1);
     if (
       firstForPair &&
       ['s-dimas', 's-rizky'].includes(lesson.pair.studentId)
@@ -240,10 +243,13 @@ async function main() {
       validation = 'belum_divalidasi';
     }
     const finalized = validation === 'sudah_divalidasi' && ageDays > 14;
+    // Temuan #30: sesi yang dibatalkan tetap menyimpan alasan. Pakai indeks
+    // per pasangan supaya Fikri pasti punya satu sesi batal di riwayat.
+    const held = !(lesson.pair.studentId === 's-fikri' && pairIndex === 1);
     await prisma.attendanceRecord.create({
       data: {
         sessionId: lesson.id,
-        held: !(lesson.pair.studentId === 's-fikri' && index % 11 === 0),
+        held,
         actualStart: sessionStart(lesson.start),
         actualEnd: sessionEnd(lesson.end),
         studentPresent: true,
@@ -263,6 +269,7 @@ async function main() {
               objectionAt: addDays(lesson.end, 0),
             }
           : {}),
+        ...(held ? {} : { cancelReason: 'Tutor berhalangan hadir' }),
         submittedAt: addDays(lesson.end, 0),
         validation,
         ...(validation === 'sudah_divalidasi'

@@ -20,7 +20,11 @@ export function serializeAttendanceSession(session: any) {
     notes: record?.notes ?? '',
     attachments: record?.attachmentName ? [record.attachmentName] : [],
     status: record?.validation ?? 'belum_divalidasi',
-    ...(record?.cancelReason ? { cancelReason: record.cancelReason } : {}),
+    // Temuan #30: sesi yang tidak terlaksana selalu punya alasan agar kartu
+    // riwayat tidak kosong.
+    ...(record?.cancelReason || record?.held === false
+      ? { cancelReason: record.cancelReason ?? 'Tidak terlaksana' }
+      : {}),
     ...(record?.validatedAt ? { validatedAt: record.validatedAt } : {}),
     ...(record?.objectionAt
       ? {
@@ -78,6 +82,10 @@ export function serializeTutorSession(session: any) {
                 attachment: {
                   name: record.attachmentName,
                   size: record.attachmentSize ?? 0,
+                  // Temuan #27: url tersedia bila berkas tertaut ke `File`.
+                  ...(record.attachment?.url
+                    ? { url: record.attachment.url }
+                    : {}),
                 },
               }
             : {}),

@@ -34,7 +34,8 @@ export class TutorService {
   ) {}
 
   private lessonInclude = {
-    attendance: true,
+    // Temuan #27: sertakan berkas dokumentasi agar url-nya bisa dibuka.
+    attendance: { include: { attachment: true } },
     pair: {
       include: {
         student: { include: { parent: true } },
@@ -360,6 +361,15 @@ export class TutorService {
         'Alasan pembatalan wajib diisi',
       );
     }
+    // Temuan #27: tautkan file dokumentasi bila frontend mengirim id/url.
+    const attachedFile =
+      dto.attachment?.id || dto.attachment?.url
+        ? await this.prisma.file.findFirst({
+            where: dto.attachment.id
+              ? { id: dto.attachment.id }
+              : { url: dto.attachment.url },
+          })
+        : null;
     const record = await this.prisma.attendanceRecord.create({
       data: dto.held
         ? {
@@ -372,8 +382,11 @@ export class TutorService {
             tutorAttendance: 'Hadir',
             topic: dto.topic?.trim() ?? null,
             notes: dto.notes?.trim() ?? null,
-            attachmentName: dto.attachment?.name ?? null,
-            attachmentSize: dto.attachment?.size ?? null,
+            attachmentId: attachedFile?.id ?? null,
+            attachmentName:
+              dto.attachment?.name ?? attachedFile?.originalName ?? null,
+            attachmentSize:
+              dto.attachment?.size ?? attachedFile?.size ?? null,
             validation: 'belum_divalidasi',
           }
         : {
@@ -390,7 +403,11 @@ export class TutorService {
       body: `${session.subject} · ${session.pair.student.name}`,
       to: `/wali/absensi/${session.id}`,
     });
-    return serializeTutorSession({ ...session, attendance: record });
+    return serializeTutorSession({
+      ...session,
+      // Temuan #27: ikutkan berkas agar `attachment.url` langsung tersedia.
+      attendance: { ...record, attachment: attachedFile },
+    });
   }
 
   async uploadDocumentation(userId: string, file: Express.Multer.File) {
@@ -555,10 +572,14 @@ function displayName(name: string) {
 }
 
 function uniqueMonths(dates: Date[], now: Date) {
-  const keys = new Set<number>([
-    monthStart(now).getTime(),
-    ...dates.map((date) => monthStart(date).getTime()),
-  ]);
+  const current = monthStart(now).getTime();
+  // Temuan #26: bulan setelah bulan berjalan belum punya rekap, jadi jangan
+  // ditawarkan di pemilih bulan.
+  const keys = new Set<number>([current]);
+  for (const date of dates) {
+    const key = monthStart(date).getTime();
+    if (key <= current) keys.add(key);
+  }
   return [...keys].sort((a, b) => b - a).map((time) => new Date(time));
 }
 

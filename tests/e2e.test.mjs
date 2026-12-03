@@ -57,10 +57,17 @@ async function api(path, { token, method = 'GET', body, headers = {} } = {}) {
   return { status: response.status, json };
 }
 
-async function upload(path, { token, fields = {}, file } = {}) {
+async function upload(path, { token, fields = {}, file, field = 'proof' } = {}) {
   const form = new FormData();
   for (const [key, value] of Object.entries(fields)) form.append(key, String(value));
-  if (file) form.append('proof', new Blob([file.body]), file.name);
+  if (file) {
+    const type = file.name.endsWith('.pdf')
+      ? 'application/pdf'
+      : file.name.endsWith('.png')
+        ? 'image/png'
+        : 'image/jpeg';
+    form.append(field, new Blob([file.body], { type }), file.name);
+  }
   const response = await fetch(`${BASE}${path}`, {
     method: 'POST',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
@@ -1336,8 +1343,9 @@ describe('Pengelola · Rekap & Laporan Keuangan', () => {
         method: 'Tunai di LBB',
       },
     });
-    assert.equal(invalid.status, 422);
-    assert.equal(invalid.json.error.code, 'VALIDATION_ERROR');
+    // Temuan #35: nominal tidak valid sekarang 400, sama dengan endpoint wali.
+    assert.equal(invalid.status, 400);
+    assert.equal(invalid.json.error.code, 'BAD_REQUEST');
 
     const paid = await api(`/pengelola/tagihan/${row.id}/pembayaran`, {
       method: 'POST',
@@ -1528,5 +1536,250 @@ describe('Kontrak error & validasi', () => {
   it('akses lintas peran -> 403', async () => {
     const { status } = await api('/pengelola/dashboard', { token: state.tutor.token });
     assert.equal(status, 403);
+  });
+});
+
+describe('Temuan Fase 4', () => {
+  it('#7 token akun nonaktif ditolak dengan account_inactive', async () => {
+    const yoga = await login('yoga.pratama');
+    const tutors = await api('/pengelola/tutor?query=Yoga', {
+      token: state.pengelola.token,
+    });
+    const profile = (tutors.json ?? []).find((item) => /Yoga/i.test(item.name));
+    assert.ok(profile?.id, 'profil tutor Yoga tidak ditemukan');
+
+    const off = await api(`/pengelola/tutor/${profile.id}/status`, {
+      method: 'PATCH',
+      token: state.pengelola.token,
+      body: { status: 'nonaktif' },
+    });
+    assert.equal(off.status, 200, JSON.stringify(off.json));
+    try {
+      const blocked = await api('/tutor/akun', { token: yoga.token });
+      assert.equal(blocked.status, 403);
+      assert.equal(blocked.json.error.code, 'account_inactive');
+    } finally {
+      await api(`/pengelola/tutor/${profile.id}/status`, {
+        method: 'PATCH',
+        token: state.pengelola.token,
+        body: { status: 'aktif' },
+      });
+    }
+  });
+
+  it('#15 GET /wali/pendaftaran/:id tak dikenal -> 404', async () => {
+    const missing = await api('/wali/pendaftaran/tidak-ada', {
+      token: state.wali.token,
+    });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.json.error.code, 'NOT_FOUND');
+
+    // Tanpa id (terbaru) tetap 200 walau belum ada pendaftaran.
+    const latest = await api('/wali/pendaftaran/terbaru', { token: state.wali.token });
+    assert.equal(latest.status, 200);
+  });
+
+  it('#16 tab terverifikasi/ditolak diurutkan dari yang terbaru', async () => {
+    const verified = await api('/pengelola/pendaftaran?status=terverifikasi', {
+      token: state.pengelola.token,
+    });
+    assert.equal(verified.status, 200);
+    const verifiedTimes = verified.json.items
+      .map((item) => item.verifiedAt)
+      .filter(Boolean)
+      .map((value) => new Date(value).getTime());
+    assert.deepEqual(
+      verifiedTimes,
+      [...verifiedTimes].sort((a, b) => b - a),
+      'tab terverifikasi tidak urut verifiedAt desc',
+    );
+
+    const rejected = await api('/pengelola/pendaftaran?status=ditolak', {
+      token: state.pengelola.token,
+    });
+    assert.equal(rejected.status, 200);
+    const rejectedTimes = rejected.json.items
+      .map((item) => item.rejection?.at)
+      .filter(Boolean)
+      .map((value) => new Date(value).getTime());
+    assert.deepEqual(
+      rejectedTimes,
+      [...rejectedTimes].sort((a, b) => b - a),
+      'tab ditolak tidak urut rejectedAt desc',
+    );
+  });
+
+  it('#17 sapaan wali tidak lagi ditebak dari nama', async () => {
+    const rejected = await api('/pengelola/pendaftaran/reg-0107', {
+      token: state.pengelola.token,
+    });
+    assert.equal(rejected.status, 200);
+    assert.equal(rejected.json.parent.name, 'Yuni Lestari');
+    assert.equal(rejected.json.parent.salutation, 'Ibu');
+
+    // Mengubah nama wali tidak boleh menimpa sapaan yang sudah tersimpan.
+    const pending = await api('/pengelola/pendaftaran/reg-0115', {
+      token: state.pengelola.token,
+    });
+    assert.equal(pending.status, 200);
+    assert.equal(pending.json.parent.salutation, 'Bapak');
+
+    const renamed = await api('/pengelola/pendaftaran/reg-0115', {
+      method: 'PUT',
+      token: state.pengelola.token,
+      body: { parentName: 'Hendra Wijaya Kusuma' },
+    });
+    assert.equal(renamed.status, 200, JSON.stringify(renamed.json));
+    assert.equal(renamed.json.parent.salutation, 'Bapak');
+
+    // Pengelola tetap bisa memperbaiki sapaan secara eksplisit.
+    const fixed = await api('/pengelola/pendaftaran/reg-0115', {
+      method: 'PUT',
+      token: state.pengelola.token,
+      body: { parentSalutation: 'Bapak' },
+    });
+    assert.equal(fixed.status, 200, JSON.stringify(fixed.json));
+    assert.equal(fixed.json.parent.salutation, 'Bapak');
+  });
+
+  it('#24 pendingRequest.tutor terisi di detail jadwal wali', async () => {
+    const detail = await api('/wali/jadwal/ps-pr-aisyah-matematika', {
+      token: state.wali.token,
+    });
+    assert.equal(detail.status, 200);
+    assert.ok(detail.json.pendingRequest, 'seed tidak punya pengajuan tertunda');
+    assert.ok(detail.json.pendingRequest.tutor.name.length > 0);
+    assert.equal(detail.json.pendingRequest.tutor.name, 'Kak Budi Santoso');
+  });
+
+  it('#26 months tutor dibatasi bulan berjalan & siswa difilter per nama', async () => {
+    const current = jakartaMonth(new Date());
+    const presensi = await api('/tutor/presensi/status', { token: state.tutor.token });
+    assert.equal(presensi.status, 200);
+    for (const month of presensi.json.months) {
+      assert.ok(jakartaMonth(month) <= current, `bulan ${month} melewati bulan berjalan`);
+    }
+
+    const history = await api('/tutor/riwayat', { token: state.tutor.token });
+    assert.equal(history.status, 200);
+    assert.ok(history.json.students.every((name) => typeof name === 'string'));
+    const name = history.json.students[0];
+    if (name) {
+      const filtered = await api(`/tutor/riwayat?siswa=${encodeURIComponent(name)}`, {
+        token: state.tutor.token,
+      });
+      assert.equal(filtered.status, 200);
+      assert.equal(filtered.json.student, name);
+      assert.ok(
+        filtered.json.sessions.every((session) => session.student.name === name),
+      );
+    }
+  });
+
+  it('#27 berkas dokumentasi tertaut ke presensi', async () => {
+    const overview = await api('/tutor/presensi', { token: state.tutor.token });
+    const session = overview.json.toFill?.[0];
+    if (!session) return;
+
+    const uploaded = await upload('/tutor/dokumentasi', {
+      token: state.tutor.token,
+      field: 'file',
+      file: { name: 'dokumentasi-e2e.jpg', body: 'foto sesi e2e' },
+    });
+    assert.equal(uploaded.status, 201, JSON.stringify(uploaded.json));
+    hasKeys(uploaded.json, ['name', 'size', 'url']);
+
+    const submitted = await api(`/tutor/presensi/${session.id}`, {
+      method: 'POST',
+      token: state.tutor.token,
+      body: {
+        held: true,
+        topic: 'Uji berkas dokumentasi',
+        attachment: {
+          name: uploaded.json.name,
+          size: uploaded.json.size,
+          url: uploaded.json.url,
+        },
+      },
+    });
+    assert.equal(submitted.status, 200, JSON.stringify(submitted.json));
+    hasKeys(submitted.json.record.attachment, ['name', 'size', 'url']);
+    assert.equal(submitted.json.record.attachment.url, uploaded.json.url);
+  });
+
+  it('#30 sesi tidak terlaksana selalu punya cancelReason', async () => {
+    const months = await api('/wali/riwayat-les?siswa=s-fikri', {
+      token: state.wali.token,
+    });
+    assert.equal(months.status, 200);
+    let cancelled = null;
+    for (const month of months.json.months) {
+      const detail = await api(
+        `/wali/riwayat-les?siswa=s-fikri&bulan=${jakartaMonth(month)}-01`,
+        { token: state.wali.token },
+      );
+      cancelled = detail.json.sessions.find((session) => session.cancelReason);
+      if (cancelled) break;
+    }
+    assert.ok(cancelled, 'tidak ada sesi batal dengan cancelReason');
+    assert.equal(typeof cancelled.cancelReason, 'string');
+    assert.ok(cancelled.cancelReason.length > 0);
+  });
+
+  it('#35 pembayaran manual menerima multipart proof & memakai paidAt', async () => {
+    const bills = await api('/pengelola/tagihan', { token: state.pengelola.token });
+    const row = [...bills.json.unpaid, ...bills.json.partial].find(
+      (bill) => bill.remaining > 2000,
+    );
+    if (!row) return;
+
+    const paidAt = new Date(Date.now() - 86_400_000).toISOString();
+    const result = await upload(`/pengelola/tagihan/${row.id}/pembayaran`, {
+      token: state.pengelola.token,
+      fields: { amount: 1000, paidAt, method: 'Transfer bank' },
+      file: { name: 'bukti-e2e.jpg', body: 'bukti transfer e2e' },
+    });
+    assert.equal(result.status, 200, JSON.stringify(result.json));
+    const payment = result.json.payments.find(
+      (item) => item.manual?.proof?.name === 'bukti-e2e.jpg',
+    );
+    assert.ok(payment, 'pembayaran dengan berkas bukti tidak ditemukan');
+    assert.ok(payment.manual.proof.url, 'url bukti tidak tersedia');
+    assert.equal(
+      new Date(payment.createdAt).getTime(),
+      new Date(paidAt).getTime(),
+      'waktu tampil harus paidAt, bukan createdAt',
+    );
+  });
+
+  it('#36b detail siswa memakai jadwal pasangan aktif saja', async () => {
+    const detail = await api('/pengelola/siswa/s-aisyah', {
+      token: state.pengelola.token,
+    });
+    assert.equal(detail.status, 200);
+    assert.equal(typeof detail.json.activeSchedules, 'number');
+    assert.equal(detail.json.activeSchedules, detail.json.lessons.length);
+  });
+
+  it('#38 menandai notifikasi tak dikenal / milik pengguna lain -> 404', async () => {
+    const missing = await api('/wali/notifikasi/tidak-ada/dibaca', {
+      method: 'POST',
+      token: state.wali.token,
+    });
+    assert.equal(missing.status, 404);
+    assert.equal(missing.json.error.code, 'NOT_FOUND');
+
+    const tutorNotifications = await api('/tutor/notifikasi', {
+      token: state.tutor.token,
+    });
+    const foreign =
+      tutorNotifications.json.unread[0] ?? tutorNotifications.json.read[0];
+    if (foreign) {
+      const crossed = await api(`/wali/notifikasi/${foreign.id}/dibaca`, {
+        method: 'POST',
+        token: state.wali.token,
+      });
+      assert.equal(crossed.status, 404);
+    }
   });
 });

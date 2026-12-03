@@ -264,10 +264,15 @@ export class PengelolaService {
       this.prisma.registration.findMany({
         where,
         include: this.registrationInclude,
+        // Temuan #16: tab "terverifikasi"/"ditolak" mengurutkan dari yang
+        // terbaru berdasarkan waktu verifikasi/penolakan, bukan updatedAt yang
+        // bisa sama pada data seed.
         orderBy:
           status === 'menunggu_verifikasi'
             ? { submittedAt: 'asc' }
-            : { updatedAt: 'desc' },
+            : status === 'ditolak'
+              ? [{ rejectedAt: 'desc' }, { submittedAt: 'desc' }]
+              : [{ verifiedAt: 'desc' }, { submittedAt: 'desc' }],
       }),
     ]);
     return {
@@ -374,6 +379,11 @@ export class PengelolaService {
     if (dto.address !== undefined) data.address = dto.address;
     if (dto.parentName !== undefined) {
       data.parentName = dto.parentName.trim();
+    }
+    if (dto.parentSalutation !== undefined) {
+      data.parentSalutation = dto.parentSalutation.trim();
+    } else if (dto.parentName !== undefined && !registration.parentSalutation) {
+      // Temuan #17: hanya menebak bila belum ada sapaan tersimpan.
       data.parentSalutation = guessSalutation(dto.parentName);
     }
     if (dto.parentPhone !== undefined) data.parentWhatsapp = dto.parentPhone;
@@ -1716,7 +1726,11 @@ export class PengelolaService {
       where: { id },
       include: {
         parent: { include: { _count: { select: { students: true } } } },
+        // Temuan #36b: `lessons` hanya dari pasangan aktif. Sebelumnya pasangan
+        // yang sudah selesai ikut terhitung sehingga frontend memakai
+        // `lessons.length` dan salah memblokir penonaktifan siswa.
         pairs: {
+          where: { status: 'aktif' },
           include: {
             sessions: true,
             tutor: { include: { user: true } },
@@ -2241,6 +2255,7 @@ export class PengelolaService {
     userId: string,
     id: string,
     dto: ManualPaymentDto,
+    file?: Express.Multer.File,
   ) {
     const bill = await this.prisma.bill.findUnique({
       where: { id },
@@ -2254,12 +2269,31 @@ export class PengelolaService {
     const total = billTotal(bill);
     const paid = billPaid(bill);
     const remaining = Math.max(total - paid, 0);
+    // Temuan #35: kode error disamakan dengan endpoint bayar wali (400).
     if (dto.amount <= 0 || dto.amount > remaining) {
-      throw ApiException.unprocessable(
-        'Nominal pembayaran tidak valid',
-        { remaining },
-      );
+      throw ApiException.badRequest('Nominal pembayaran tidak valid.', {
+        remaining,
+      });
     }
+    // Temuan #35: bukti bisa berupa file multipart `proof` (disimpan lewat
+    // storage) atau rujukan `proofFileId` hasil `POST /files`. Bentuk JSON lama
+    // `proof: { name, size }` tetap diterima agar frontend lama tidak rusak.
+    const savedFile = file ? await this.storage.save(file, userId) : null;
+    const linkedFile =
+      !savedFile && dto.proofFileId
+        ? await this.prisma.file.findUnique({ where: { id: dto.proofFileId } })
+        : null;
+    const proof = savedFile
+      ? { name: savedFile.name, size: savedFile.size, url: savedFile.url }
+      : linkedFile
+        ? {
+            name: linkedFile.originalName,
+            size: linkedFile.size,
+            url: linkedFile.url,
+          }
+        : dto.proof
+          ? { ...dto.proof }
+          : null;
     await this.prisma.paymentTransaction.create({
       data: {
         billId: id,
@@ -2268,7 +2302,7 @@ export class PengelolaService {
         method: dto.method,
         status: 'berhasil',
         paidAt: new Date(dto.paidAt),
-        ...(dto.proof ? { manual: { proof: dto.proof } } : {}),
+        ...(proof ? { manual: { proof } } : {}),
       },
     });
     const newPaid = paid + dto.amount;
