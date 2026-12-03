@@ -680,6 +680,13 @@ export class WaliService {
 
   async session(user: any, id: string) {
     const session = await this.access.sessionForUser(user, id);
+    // Temuan #29: sesi tanpa presensi tidak boleh tampil seperti sudah diisi
+    // (dulu 200 dengan nilai default "Hadir"), karena tombol "Setujui
+    // Kehadiran" lalu gagal. Frontend sudah menampilkan 404 sebagai "Sesi
+    // tidak ditemukan", jadi balas 404 sampai tutor mengisi presensi.
+    if (!session.attendance) {
+      throw ApiException.notFound('Presensi sesi belum tersedia');
+    }
     return serializeAttendanceSession(session);
   }
 

@@ -425,6 +425,10 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
     sesi yang sama. `REMINDERS_ENABLED=false` mematikan seluruh job.
     `POST /pengelola/pengingat/jalankan` memicu job secara manual dan
     mengembalikan jumlah notifikasi yang dibuat plus `disabled[]`.
+44. **Detail sesi wali tanpa presensi (#29).** `GET /wali/presensi/:id`
+    membalas `404 NOT_FOUND` selama tutor belum mengisi presensi (dulu `200`
+    dengan default "Hadir"), sehingga tombol "Setujui Kehadiran" tidak muncul
+    untuk sesi yang belum bisa divalidasi. Sesi milik wali lain juga `404`.
 
 ## Ringkasan Parity
 

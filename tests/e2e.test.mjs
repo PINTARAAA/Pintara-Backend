@@ -1707,6 +1707,20 @@ describe('Temuan Fase 4', () => {
     assert.equal(submitted.json.record.attachment.url, uploaded.json.url);
   });
 
+  it('#29 detail sesi tanpa presensi -> 404, bukan data default', async () => {
+    const schedule = await api('/wali/jadwal', { token: state.wali.token });
+    assert.equal(schedule.status, 200);
+    const upcoming = (schedule.json.week?.sessions ?? []).find(
+      (item) => new Date(item.start) > new Date(),
+    );
+    if (!upcoming) return;
+    const detail = await api(`/wali/presensi/${upcoming.id}`, {
+      token: state.wali.token,
+    });
+    assert.equal(detail.status, 404, JSON.stringify(detail.json));
+    assert.equal(detail.json.error.code, 'NOT_FOUND');
+  });
+
   it('#30 sesi tidak terlaksana selalu punya cancelReason', async () => {
     const months = await api('/wali/riwayat-les?siswa=s-fikri', {
       token: state.wali.token,

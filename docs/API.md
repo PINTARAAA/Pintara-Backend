@@ -583,8 +583,10 @@ Ketiga aksi memeriksa status presensi (temuan #28):
 - `ulasan` hanya saat `sudah_divalidasi` dan belum pernah diulas, selain itu `409 already_processed`.
 - Keberatan baru mengosongkan hasil tinjauan lama (`objectionCorrected`/`objectionNote`/`validatedAt`).
 
-`GET /wali/presensi/:id` untuk sesi milik wali lain mengembalikan `404
-NOT_FOUND` (bukan `403`) agar keberadaan ID tidak terbuka.
+`GET /wali/presensi/:id` mengembalikan `404 NOT_FOUND` bila sesi milik wali
+lain (bukan `403`, agar keberadaan ID tidak terbuka) **dan** bila tutor belum
+mengisi presensi untuk sesi itu, sehingga layar tidak menampilkan tombol
+"Setujui Kehadiran" yang pasti gagal (temuan #29).
 
 ### 3.6 Riwayat Les
 
