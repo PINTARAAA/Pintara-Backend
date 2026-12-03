@@ -217,8 +217,8 @@ S3_PUBLIC_BASE_URL=
 ```
 
 `CORS_ORIGIN` menerima beberapa origin dipisah koma. Default `.env.example`
-menyertakan `5174` karena Vite otomatis pindah port bila `5173` terpakai
-(temuan #11).
+**dan** fallback di `config/env.ts` sama-sama menyertakan `5174` karena Vite
+otomatis pindah port bila `5173` terpakai (temuan #11).
 
 ### Perilaku Redis
 

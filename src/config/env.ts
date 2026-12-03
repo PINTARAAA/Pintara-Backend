@@ -8,7 +8,11 @@ export const env = {
   jwtSecret:
     process.env.JWT_SECRET ?? 'pintara-development-secret-change-me',
   jwtExpiresIn: process.env.JWT_EXPIRES_IN ?? '7d',
-  corsOrigins: (process.env.CORS_ORIGIN ?? 'http://localhost:5173')
+  // Temuan #11: Vite pindah ke 5174 bila 5173 terpakai; default tetap
+  // mengizinkan keduanya meski `.env` belum disalin.
+  corsOrigins: (
+    process.env.CORS_ORIGIN ?? 'http://localhost:5173,http://localhost:5174'
+  )
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean),
