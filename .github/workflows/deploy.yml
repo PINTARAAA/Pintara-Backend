@@ -1,0 +1,76 @@
+name: Deploy Backend
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: pintara-backend-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build and Deploy to VPS
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Deploy via SSH
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: ${{ secrets.VPS_PORT }}
+          script: |
+            set -e
+
+            export NVM_DIR="$HOME/.nvm"
+            [ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"
+            export PATH="/usr/local/bin:/usr/bin:/bin:$PATH"
+            export HOME="/home/ubuntu"
+
+            cd /home/ubuntu/pintara/Pintara-Backend
+
+            echo "=== Environment ==="
+            node --version
+            npm --version
+            pm2 --version
+
+            echo "=== Pulling changes ==="
+            git pull origin main
+
+            echo "=== Installing dependencies ==="
+            npm ci
+
+            echo "=== Building ==="
+            npm run build
+
+            echo "=== Loading env ==="
+            set -a
+            if [ -f .env ]; then . ./.env; fi
+            set +a
+            export NODE_ENV=production
+
+            echo "=== Stopping services ==="
+            pm2 stop pintara-api || true
+
+            echo "=== Running migrations ==="
+            set +e
+            npx prisma migrate deploy
+            migrate_status=$?
+            set -e
+
+            if [ "$migrate_status" -ne 0 ]; then
+              echo "ERROR: database migration failed; restarting services" >&2
+              pm2 startOrReload ecosystem.config.cjs --update-env || true
+              exit "$migrate_status"
+            fi
+
+            echo "=== Starting PM2 ==="
+            pm2 startOrReload ecosystem.config.cjs --update-env
+
+            echo "=== Saving PM2 ==="
+            pm2 save
+
+            echo "=== Deployment completed! ==="
