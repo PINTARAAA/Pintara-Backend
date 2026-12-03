@@ -2343,6 +2343,11 @@ diri, sehingga perubahannya justru akan merusak kontrak:
   hanya dikembalikan lewat email pada implementasi nyata.
 - **Pengiriman ulang notifikasi (#39b).** Masih **simulasi**: status log diubah
   menjadi `terkirim` tanpa mengirim pesan sungguhan.
+- **Notifikasi yang sumbernya selesai (#37c).** Sifatnya opsional. Notifikasi
+  lama tidak dihapus/ditandai otomatis, tetapi tidak dibuat ulang oleh job
+  pengingat setelah sumbernya beres (tagihan lunas, presensi terisi, sesi
+  sudah lewat), sehingga daftar tidak bertambah dan wali/tutor dapat menandai
+  dibaca seperti biasa.
 
 Akun demo dan cara menjalankan ada di [`README.md`](../README.md).
 Pemetaan tipe frontend ada di [`CONTRACT.md`](./CONTRACT.md).
