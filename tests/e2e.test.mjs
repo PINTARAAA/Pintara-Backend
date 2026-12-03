@@ -344,6 +344,33 @@ describe('Wali', () => {
     assert.equal(invalid.json.error.code, 'VALIDATION_ERROR');
     assert.ok(Array.isArray(invalid.json.error.details));
   });
+
+  it('GET /wali/pendaftaran (daftar pendaftaran berjalan)', async () => {
+    const { status, json } = await api('/wali/pendaftaran', {
+      token: state.wali.token,
+    });
+    assert.equal(status, 200);
+    hasKeys(json, ['registrations', 'contact']);
+    assert.ok(Array.isArray(json.registrations));
+    hasKeys(json.contact, ['name', 'whatsapp', 'display']);
+    for (const item of json.registrations) {
+      hasKeys(item, [
+        'id',
+        'number',
+        'studentName',
+        'grade',
+        'subjects',
+        'days',
+        'startTime',
+        'stage',
+        'submittedAt',
+      ]);
+      assert.ok(
+        ['menunggu_verifikasi', 'pencocokan_tutor'].includes(item.stage),
+        `stage ${item.stage} bukan pendaftaran berjalan`,
+      );
+    }
+  });
 });
 
 describe('Tutor', () => {
@@ -470,6 +497,61 @@ describe('Pengelola', () => {
         hasKeys(json.candidates[0].criteria[0], ['label', 'met']);
       }
     }
+  });
+
+  it('DELETE /pengelola/pencocokan/:id (lepas tutor terpilih)', async () => {
+    const registration = state.matching[0];
+    if (!registration) return;
+    const candidates = await api(`/pengelola/pencocokan/${registration.id}`, {
+      token: state.pengelola.token,
+    });
+    const tutorId = candidates.json.candidates[0]?.tutorId;
+
+    const conflict = await api(`/pengelola/pencocokan/${registration.id}`, {
+      method: 'DELETE',
+      token: state.pengelola.token,
+    });
+    assert.equal(conflict.status, 409);
+    assert.equal(conflict.json.error.code, 'no_match');
+
+    if (!tutorId) return;
+    const selected = await api(`/pengelola/pencocokan/${registration.id}`, {
+      method: 'POST',
+      token: state.pengelola.token,
+      body: { tutorId },
+    });
+    assert.equal(selected.status, 200);
+    assert.equal(selected.json.match?.tutorId, tutorId);
+
+    // Pilih ulang sebelum ada penawaran harus diizinkan (temuan #20).
+    const reselected = await api(`/pengelola/pencocokan/${registration.id}`, {
+      method: 'POST',
+      token: state.pengelola.token,
+      body: { tutorId },
+    });
+    assert.equal(reselected.status, 200);
+    assert.equal(reselected.json.match?.tutorId, tutorId);
+
+    const released = await api(`/pengelola/pencocokan/${registration.id}`, {
+      method: 'DELETE',
+      token: state.pengelola.token,
+    });
+    assert.equal(released.status, 200);
+    assert.equal(released.json.id, registration.id);
+    assert.equal(released.json.match, undefined);
+
+    const queue = await api('/pengelola/pencocokan', {
+      token: state.pengelola.token,
+    }).then((r) => r.json);
+    assert.ok(queue.some((item) => item.id === registration.id));
+
+    const after = await api(`/pengelola/pencocokan/${registration.id}`, {
+      token: state.pengelola.token,
+    }).then((r) => r.json);
+    assert.ok(
+      !after.candidates.some((item) => item.tutorId === tutorId),
+      'tutor yang dilepas masih muncul sebagai kandidat',
+    );
   });
 
   it('GET /pengelola/penawaran (unsent/waiting/history) + detail', async () => {

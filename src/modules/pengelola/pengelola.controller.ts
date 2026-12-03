@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   Param,
@@ -92,6 +93,13 @@ export class PengelolaController {
   @HttpCode(200)
   selectTutor(@Param('id') id: string, @Body() dto: SelectTutorDto) {
     return this.pengelola.selectTutor(id, dto.tutorId);
+  }
+
+  // Lepas tutor terpilih agar siswa kembali ke antrean pencocokan (temuan #20)
+  @Delete('pencocokan/:id')
+  @HttpCode(200)
+  releaseTutor(@Param('id') id: string) {
+    return this.pengelola.releaseTutor(id);
   }
 
   @Get('penawaran')

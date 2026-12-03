@@ -59,6 +59,14 @@ export class WaliController {
     return this.wali.registrationStatus(user.id);
   }
 
+  @Get('pendaftaran')
+  registrations(
+    @CurrentUser() user: AuthUser,
+    @Query('status') status?: string,
+  ) {
+    return this.wali.registrations(user.id, status);
+  }
+
   @Get('pendaftaran/:id')
   registrationStatus(
     @CurrentUser() user: AuthUser,

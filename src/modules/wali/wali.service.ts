@@ -327,6 +327,42 @@ export class WaliService {
     };
   }
 
+  async registrations(userId: string, status?: string) {
+    const ongoing = status === undefined || status === 'berjalan';
+    const statuses = ongoing
+      ? ['menunggu_verifikasi', 'terverifikasi']
+      : [status as string];
+    const contact = await this.settings.lbbContact();
+    const registrations = await this.prisma.registration.findMany({
+      where: {
+        parentId: userId,
+        status: { in: statuses },
+        // "berjalan" = belum menjadi pasangan les, sama dengan definisi
+        // stage di serializeRegistrationForWali (temuan #1).
+        ...(ongoing ? { pair: null } : {}),
+      },
+      orderBy: { submittedAt: 'desc' },
+      include: {
+        matchedTutor: { include: { user: true } },
+        pair: {
+          include: {
+            lessons: {
+              where: { start: { gt: new Date() } },
+              orderBy: { start: 'asc' },
+              take: 1,
+            },
+          },
+        },
+      },
+    });
+    return {
+      registrations: registrations.map((registration) =>
+        serializeRegistrationForWali(registration, contact),
+      ),
+      contact,
+    };
+  }
+
   async schedule(userId: string, studentId?: string) {
     const students = await this.access.waliStudents(userId);
     const student = await this.access.waliStudent(userId, studentId);

@@ -428,12 +428,16 @@ export class PengelolaService {
       where: { id: registrationId },
     });
     if (!registration) throw ApiException.notFound('Pendaftaran tidak ditemukan');
-    if (registration.status !== 'terverifikasi' || registration.matchedTutorId) {
+    // Temuan #20: pilihan tutor boleh diganti selama belum ada penawaran
+    // aktif, supaya siswa tidak terjebak saat penawaran ditolak
+    // (409 tutor_unavailable) atau tutor perlu dipertimbangkan ulang.
+    if (registration.status !== 'terverifikasi') {
       throw ApiException.conflict(
         'already_processed',
         'Pendaftaran sudah diproses',
       );
     }
+    await this.assertNoActiveOffer(registrationId);
     const tutor = await this.prisma.tutorProfile.findUnique({
       where: { id: tutorId },
       include: { user: true },
@@ -445,6 +449,50 @@ export class PengelolaService {
       include: this.registrationInclude,
     });
     return serializePengelolaRegistration(updated);
+  }
+
+  /**
+   * Lepas tutor terpilih (temuan #20). Tutor dikembalikan ke antrean
+   * pencocokan dan ditambahkan ke `declinedTutorIds` agar tidak muncul lagi
+   * sebagai kandidat. Ditolak bila penawaran sudah dikirim, karena tutor
+   * perlu menjawab lewat `POST /pengelola/penawaran/:id/ditolak`.
+   */
+  async releaseTutor(registrationId: string) {
+    const registration = await this.prisma.registration.findUnique({
+      where: { id: registrationId },
+    });
+    if (!registration) throw ApiException.notFound('Pendaftaran tidak ditemukan');
+    if (!registration.matchedTutorId) {
+      throw ApiException.conflict(
+        'no_match',
+        'Belum ada tutor yang dipilih.',
+      );
+    }
+    await this.assertNoActiveOffer(registrationId);
+    const tutorId = registration.matchedTutorId;
+    const updated = await this.prisma.registration.update({
+      where: { id: registrationId },
+      data: {
+        matchedTutorId: null,
+        matchedAt: null,
+        declinedTutorIds: { push: tutorId },
+      },
+      include: this.registrationInclude,
+    });
+    return serializePengelolaRegistration(updated);
+  }
+
+  private async assertNoActiveOffer(registrationId: string) {
+    const offer = await this.prisma.tutorOffer.findFirst({
+      where: { registrationId, status: { not: 'ditolak' } },
+    });
+    if (offer) {
+      throw ApiException.conflict(
+        'already_sent',
+        'Penawaran sudah dikirim. Catat jawaban tutor terlebih dahulu.',
+        { offerId: offer.id },
+      );
+    }
   }
 
   async offers() {
@@ -852,7 +900,7 @@ export class PengelolaService {
       },
     });
     if (!request) throw ApiException.notFound('Pengajuan tidak ditemukan');
-    return this.buildChangeReview(request);
+    return await this.buildChangeReview(request);
   }
 
   async decideChange(id: string, dto: ChangeDecisionDto) {
@@ -877,7 +925,7 @@ export class PengelolaService {
         'Pengajuan sudah diputuskan',
       );
     }
-    const review = this.buildChangeReview(request);
+    const review = await this.buildChangeReview(request);
     if (dto.approved && review.conflict) {
       throw ApiException.conflict(
         'schedule_conflict',
@@ -2519,7 +2567,7 @@ export class PengelolaService {
     return null;
   }
 
-  private buildChangeReview(request: any) {
+  private async buildChangeReview(request: any) {
     const pair = request.pair;
     const fromSession = {
       subject: request.subject,
@@ -2540,16 +2588,21 @@ export class PengelolaService {
           session.startTime === fromSession.start
         ),
     );
-    const internal = [...remaining, toSession];
-    let conflict: any = null;
-    for (let index = 0; index < internal.length; index += 1) {
-      for (let prior = 0; prior < index; prior += 1) {
-        const a = toSchedule(internal[prior]);
-        const b = toSchedule(internal[index]);
-        if (overlaps(a, b, BUFFER_MINUTES)) {
-          conflict = { index: 0, with: 'sesi', other: b };
-        }
-      }
+    // Temuan #22: pakai pemeriksaan yang sama dengan PUT /pengelola/jadwal
+    // supaya bentrok dengan pasangan lain (tutor/siswa) ikut terdeteksi,
+    // bukan hanya bentrok antarsesi di pasangan ini.
+    const conflict = await this.findScheduleConflict(
+      {
+        pairId: pair?.id,
+        tutor: pair?.tutorId ? { id: pair.tutorId } : undefined,
+        student: pair?.student
+          ? { name: pair.student.name }
+          : { name: request.student?.name },
+      },
+      [...remaining.map(toSchedule), toSession],
+    );
+    if (conflict) {
+      conflict.index = 0;
     }
     return {
       request: serializeChangeRequestForReview(request),

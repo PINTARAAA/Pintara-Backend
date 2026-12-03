@@ -45,6 +45,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | wali | `GET /wali/akun` | ✅ | |
 | wali | `POST /wali/pendaftaran` | ✅ | |
 | wali | `GET /wali/pendaftaran/terbaru` | ✅ | |
+| wali | `GET /wali/pendaftaran` | ✅ | daftar pendaftaran berjalan (#1) |
 | wali | `GET /wali/pendaftaran/:id` | ✅ | |
 | wali | `GET /wali/pendaftaran/defaults` | ✅ | tambahan backend |
 | wali | `GET /wali/jadwal` | ✅ | |
@@ -87,7 +88,8 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | pengelola | `POST /pengelola/pendaftaran/${id}/tolak` | ✅ | |
 | pengelola | `GET /pengelola/pencocokan` | ✅ | |
 | pengelola | `GET /pengelola/pencocokan/${id}` | ✅ | |
-| pengelola | `POST /pengelola/pencocokan/${id}` | ✅ | |
+| pengelola | `POST /pengelola/pencocokan/${id}` | ✅ | boleh ganti sebelum penawaran (#20) |
+| pengelola | `DELETE /pengelola/pencocokan/${id}` | ✅ | lepas tutor terpilih (#20) |
 | pengelola | `GET /pengelola/penawaran` | ✅ | |
 | pengelola | `GET /pengelola/penawaran/draf/${regId}` | ✅ | |
 | pengelola | `POST /pengelola/penawaran` | ✅ | |
@@ -307,6 +309,22 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
     (pendaftaran, verifikasi, penawaran, keberatan, finalisasi presensi, rekap
     honor). Log gagal dapat dikirim ulang; log `permanent` tetap gagal sampai
     kontak penerima diperbarui.
+13. **Rate limit.** Throttler bernama `auth` (20 req/15 menit) hanya berlaku di
+    `POST /auth/login`; route lain mengikuti `default` (`THROTTLE_LIMIT`).
+14. **Pendaftaran berjalan.** `GET /wali/pendaftaran` mengembalikan semua
+    pendaftaran milik wali yang belum menjadi pasangan les (`menunggu_verifikasi`
+    atau `pencocokan_tutor`), terbaru dulu. Frontend hanya perlu mengganti
+    `queryFn`; bentuk item sama dengan `GET /wali/pendaftaran/terbaru`.
+15. **Pencocokan ulang.** `POST /pengelola/pencocokan/:id` boleh mengganti tutor
+    selama belum ada penawaran aktif; `DELETE /pengelola/pencocokan/:id`
+    melepas tutor terpilih dan memasukkannya ke `declinedTutorIds`.
+16. **Tinjau pengajuan jadwal.** `GET|POST /pengelola/pengajuan-jadwal/:id`
+    memakai pemeriksaan bentrok yang sama dengan `PUT /pengelola/jadwal`,
+    termasuk lintas pasangan (tutor/siswa yang sama).
+17. **Kode error.** `error.code` memakai `UPPER_CASE` untuk error umum
+    (`VALIDATION_ERROR`, `NOT_FOUND`, `FORBIDDEN`, …) dan `snake_case` untuk
+    kode yang dibaca frontend by name (`active_schedule`, `schedule_conflict`,
+    …). Frontend memetakan error umum dari status HTTP, jadi konvensi ini aman.
 
 ## Ringkasan Parity
 

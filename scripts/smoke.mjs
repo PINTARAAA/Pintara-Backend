@@ -164,6 +164,20 @@ if (billId) {
 const payments = await request('GET', '/wali/pembayaran', { token: wali?.token });
 check('GET /wali/pembayaran', payments.status === 200 && isArray(payments.json));
 
+const waliOngoing = await request('GET', '/wali/pendaftaran', { token: wali?.token });
+check(
+  'GET /wali/pendaftaran (daftar pendaftaran berjalan)',
+  waliOngoing.status === 200 &&
+    isArray(waliOngoing.json?.registrations) &&
+    hasKeys(waliOngoing.json?.contact ?? {}, ['name', 'whatsapp', 'display']),
+);
+check(
+  'GET /wali/pendaftaran hanya berisi stage berjalan',
+  (waliOngoing.json?.registrations ?? []).every(
+    (item) => item.stage === 'menunggu_verifikasi' || item.stage === 'pencocokan_tutor',
+  ),
+);
+
 const waliNotifications = await request('GET', '/wali/notifikasi', { token: wali?.token });
 check(
   'GET /wali/notifikasi',
@@ -268,6 +282,19 @@ if (matchId) {
       hasKeys(candidates.json, ['registration', 'candidates', 'fullMatches']) &&
       isArray(candidates.json?.candidates),
   );
+
+  // Smoke harus read-only: hanya lepas bila memang belum ada tutor terpilih,
+  // sehingga BE membalas 409 no_match tanpa mengubah data.
+  if (!candidates.json?.registration?.match) {
+    const released = await request('DELETE', `/pengelola/pencocokan/${matchId}`, {
+      token: pengelola?.token,
+    });
+    check(
+      'DELETE /pengelola/pencocokan/:id tanpa tutor -> 409 no_match',
+      released.status === 409 && released.json?.error?.code === 'no_match',
+      `status ${released.status} ${JSON.stringify(released.json?.error ?? '')}`,
+    );
+  }
 }
 
 const offers = await request('GET', '/pengelola/penawaran', { token: pengelola?.token });

@@ -102,6 +102,10 @@ Asia/Jakarta. **Uang** berupa integer rupiah (tanpa desimal).
 
 Error: `401 invalid_credentials` (kredensial salah), `403 account_inactive`.
 
+Batas percobaan login: 20 permintaan / 15 menit untuk `POST /auth/login`
+(balas `429 rate_limited`). Batas ini **hanya** berlaku di login; route lain
+mengikuti batas umum (`THROTTLE_LIMIT`, default 300 / 15 menit).
+
 ### GET `/auth/me`
 
 ```json
@@ -247,6 +251,7 @@ untuk memilih anak saat wali memiliki lebih dari satu siswa.
 | --- | --- | --- |
 | GET | `/wali/pendaftaran/defaults` | Nilai awal form (nama & telepon wali) |
 | POST | `/wali/pendaftaran` | Kirim pendaftaran |
+| GET | `/wali/pendaftaran` | Daftar pendaftaran berjalan (**kontrak frontend**) |
 | GET | `/wali/pendaftaran/terbaru` | Status pendaftaran terbaru |
 | GET | `/wali/pendaftaran/:id` | Status pendaftaran tertentu |
 
@@ -321,6 +326,36 @@ Stage `ditolak` menambahkan:
 ```json
 { "rejection": { "reason": "…", "rejectedAt": "2026-11-26T…" } }
 ```
+
+`GET /wali/pendaftaran?status=berjalan` — semua pendaftaran wali yang **belum
+menjadi pasangan les**, terbaru dulu (dipakai kartu "Pendaftaran berjalan" di
+Beranda wali):
+
+```json
+{
+  "registrations": [
+    {
+      "id": "reg-0121",
+      "number": "REG-2026-0121",
+      "studentName": "Fajar Ramadhan",
+      "grade": "Kelas 5",
+      "subjects": ["Matematika"],
+      "days": ["Senin"],
+      "startTime": "16.00",
+      "stage": "menunggu_verifikasi",
+      "submittedAt": "2026-11-25T05:19:27.876Z"
+    }
+  ],
+  "contact": { "name": "…", "whatsapp": "…", "display": "…" }
+}
+```
+
+- Tanpa `status` atau `status=berjalan` → `menunggu_verifikasi` + `terverifikasi`
+  yang belum punya pasangan (setara stage `menunggu_verifikasi` dan
+  `pencocokan_tutor`).
+- `status=` nilai lain (`menunggu_verifikasi`, `terverifikasi`, `ditolak`)
+  memfilter satu status apa adanya.
+- Bentuk tiap item sama dengan `registration` pada `GET /wali/pendaftaran/terbaru`.
 
 ### 3.4 Jadwal & Perubahan Jadwal
 
@@ -1048,7 +1083,8 @@ Verifikasi juga membuat akun siswa dan menautkannya ke wali.
 | --- | --- | --- |
 | GET | `/pengelola/pencocokan` | Antrean pendaftaran siap dicocokkan |
 | GET | `/pengelola/pencocokan/:id` | Kandidat tutor + skor |
-| POST | `/pengelola/pencocokan/:id` | Pilih tutor |
+| POST | `/pengelola/pencocokan/:id` | Pilih tutor (boleh ganti sebelum penawaran) |
+| DELETE | `/pengelola/pencocokan/:id` | Lepas tutor terpilih (**kontrak frontend**) |
 
 `GET /pengelola/pencocokan` → array pendaftaran `terverifikasi` (bentuk sama
 dengan item pendaftaran).
@@ -1092,6 +1128,18 @@ Kandidat yang sama sekali tidak mengajar mapel diminta tidak ditampilkan.
 ```
 
 **200** → pendaftaran dengan `match` terisi.
+
+`POST /pengelola/pencocokan/:id` boleh dipanggil lagi untuk **mengganti** tutor
+selama belum ada penawaran aktif (status ≠ `ditolak`). Bila penawaran sudah
+dikirim → `409 already_sent` + `details.offerId`; catat jawaban tutor lewat
+`POST /pengelola/penawaran/:id/diterima|ditolak`.
+
+`DELETE /pengelola/pencocokan/:id` — lepas tutor terpilih agar siswa kembali ke
+antrean pencocokan. Tutor yang dilepas ditambahkan ke `declinedTutorIds`
+sehingga tidak muncul lagi sebagai kandidat.
+
+**200** → pendaftaran tanpa `match`. Bila belum ada tutor terpilih →
+`409 no_match`. Bila penawaran sudah dikirim → `409 already_sent`.
 
 ### 5.4 Penawaran
 
@@ -1281,7 +1329,25 @@ Catatan: `draft` bebas berisi `pairId`/`offerId` (dan metadata lain dari draf);
 }
 ```
 
-`conflict` berisi detail bentrok bila jadwal baru beririsan dengan sesi lain.
+`conflict` berisi detail bentrok bila jadwal baru beririsan dengan sesi lain,
+**termasuk sesi pasangan lain yang memakai tutor atau siswa yang sama**
+(pemeriksaan sama dengan `PUT /pengelola/jadwal`):
+
+```json
+{
+  "index": 0,
+  "with": "tutor",
+  "other": {
+    "subject": "IPA",
+    "day": "Selasa",
+    "start": "18.30",
+    "end": "20.00",
+    "studentName": "Rizky Ananda"
+  }
+}
+```
+
+`with`: `sesi` (antarsesi di pasangan ini), `tutor`, atau `siswa`.
 `pair` hanya ada bila pengajuan terkait pair aktif.
 
 `POST`:

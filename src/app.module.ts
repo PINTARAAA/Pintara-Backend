@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { ExecutionContext, Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { env } from './config/env';
@@ -22,7 +22,18 @@ import { PengelolaModule } from './modules/pengelola/pengelola.module';
       useFactory: (storage: RedisThrottlerStorage) => ({
         throttlers: [
           { name: 'default', ttl: env.throttleTtlMs, limit: env.throttleLimit },
-          { name: 'auth', ttl: env.throttleTtlMs, limit: env.authThrottleLimit },
+          {
+            name: 'auth',
+            ttl: env.throttleTtlMs,
+            limit: env.authThrottleLimit,
+            // Batas ketat hanya untuk login (temuan #13). Throttler bernama
+            // berlaku global bila tidak di-skip, sehingga route lain ikut
+            // terkena 20 req/15 menit tanpa ini.
+            skipIf: (context: ExecutionContext) =>
+              !/^\/?auth\/login\/?$/.test(
+                `${context.switchToHttp().getRequest()?.path ?? ''}`,
+              ),
+          },
         ],
         storage,
       }),
