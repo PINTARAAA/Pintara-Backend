@@ -360,7 +360,9 @@ Bila wali sudah punya pendaftaran aktif → `409 already_registered`.
 ```
 
 `stage`: `menunggu_verifikasi` → `pencocokan_tutor` → `selesai`, atau `ditolak`.
-Bila belum ada pendaftaran, `registration` bernilai `null`.
+`registration` bernilai `null` hanya pada `/terbaru` bila wali belum pernah
+mendaftar. Bila `:id` dikirim tetapi tidak ditemukan (atau milik wali lain),
+endpoint membalas `404 NOT_FOUND` (temuan #15).
 
 Stage `selesai` menambahkan:
 
