@@ -72,7 +72,11 @@ export class WaliService {
     const weekEnd = addDays(now, 7);
 
     const lessons = await this.prisma.lessonSession.findMany({
-      where: { pair: { studentId: student.id, status: 'aktif' } },
+      where: {
+        pair: { studentId: student.id, status: 'aktif' },
+        // BUG-16: sesi cuti/berhenti yang dibatalkan tidak ditampilkan.
+        status: { not: 'dibatalkan' },
+      },
       include: this.lessonInclude,
       orderBy: { start: 'asc' },
     });
@@ -285,6 +289,21 @@ export class WaliService {
         // Kembali ke antrean pencocokan tanpa tutor terpilih.
         matchedTutorId: null,
         matchedAt: null,
+      },
+    });
+    // BUG-24: tutup penawaran tutor yang masih menggantung agar tidak muncul
+    // lagi di "Siap dijadwalkan" dan tidak bisa diterima dengan jadwal lama.
+    await this.prisma.tutorOffer.updateMany({
+      where: {
+        registrationId: id,
+        status: { in: ['menunggu_konfirmasi', 'diterima'] },
+      },
+      data: {
+        status: 'ditolak',
+        answeredAt: new Date(),
+        answeredBy: 'pengelola',
+        declineReason: 'lainnya',
+        declineNote: 'Digantikan usulan jadwal dari wali.',
       },
     });
     await this.notifications.notifyRole('pengelola', {
@@ -708,6 +727,8 @@ export class WaliService {
         where: {
           pair: { studentId: student.id, status: 'aktif' },
           start: { gte: now, lt: to },
+          // BUG-16: sesi cuti/berhenti yang dibatalkan tidak ditampilkan.
+          status: { not: 'dibatalkan' },
         },
         include: this.lessonInclude,
         orderBy: { start: 'asc' },
@@ -825,6 +846,27 @@ export class WaliService {
     if (pairSession.pair.student.parentId !== user.id) {
       throw ApiException.forbidden('Anda tidak memiliki akses ke jadwal ini');
     }
+    // BUG-21: samakan dengan versi tutor — tolak pengajuan ganda untuk sesi
+    // yang sama dan sesi pada pasangan yang sudah tidak aktif.
+    if (pairSession.pair.status !== 'aktif') {
+      throw ApiException.conflict(
+        'already_processed',
+        'Jadwal ini sudah tidak aktif.',
+      );
+    }
+    const open = await this.prisma.scheduleChangeRequest.findFirst({
+      where: {
+        routineId: pairSession.id,
+        status: { in: ['ditinjau_pengelola', 'konfirmasi_tutor'] },
+      },
+    });
+    if (open) {
+      throw ApiException.conflict(
+        'already_processed',
+        'Sudah ada pengajuan berjalan untuk sesi ini.',
+        { requestId: open.id },
+      );
+    }
     const toWeekday = dayIndex(dto.day);
     const next = nextSessionFor(pairSession.dayOfWeek, pairSession.startTime);
     const request = await this.prisma.scheduleChangeRequest.create({
@@ -891,6 +933,8 @@ export class WaliService {
             : { parentId: userId },
         },
         start: { lte: now },
+        // BUG-16: sesi cuti/berhenti yang dibatalkan tidak ditampilkan.
+        status: { not: 'dibatalkan' },
       },
       include: this.lessonInclude,
       orderBy: { start: 'desc' },
@@ -1064,7 +1108,11 @@ export class WaliService {
     const active = month ? monthStart(new Date(month)) : monthStart(now);
     const end = monthEnd(active);
     const all = await this.prisma.lessonSession.findMany({
-      where: { pair: { studentId: student.id } },
+      where: {
+        pair: { studentId: student.id },
+        // BUG-16: sesi cuti/berhenti yang dibatalkan tidak ditampilkan.
+        status: { not: 'dibatalkan' },
+      },
       include: this.lessonInclude,
       orderBy: { start: 'desc' },
     });

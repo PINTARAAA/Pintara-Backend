@@ -2,7 +2,13 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { NotificationsService } from './notifications.service';
-import { addDays, dayName, startOfDay } from '../../common/utils';
+import {
+  addDays,
+  dateAtTime,
+  dayName,
+  nextDateForDay,
+  startOfDay,
+} from '../../common/utils';
 import { env } from '../../config/env';
 
 /**
@@ -61,6 +67,91 @@ export class RemindersService implements OnApplicationBootstrap {
     await this.run().catch((error) => {
       this.logger.warn(`Pengingat berkala gagal: ${error?.message ?? error}`);
     });
+  }
+
+  /**
+   * BUG-14: jaga sesi setiap pasangan aktif selalu tersedia minimal 8 minggu
+   * ke depan. Dijadwalkan 01:00, sebelum job tagihan tanggal 1 (`0 2 1 * *`),
+   * agar tagihan bulan berikutnya tidak kosong karena `tidak_ada_sesi`.
+   *
+   * Berbeda dengan `syncLessons` milik pengelola, job ini tidak pernah
+   * menghapus/menimpa sesi: hanya menambah tanggal yang belum punya sesi.
+   * Tanggal cuti (`dibatalkan`) dan sesi "sekali" yang sudah dipindah
+   * dideteksi per pasangan + minggu (ISO/Senin) maupun per tanggal.
+   */
+  @Cron('0 1 * * *')
+  async extendCron() {
+    if (!env.remindersEnabled) return;
+    try {
+      const created = await this.extendLessons(new Date());
+      this.logger.log(`Perpanjang sesi: ${created} sesi baru`);
+    } catch (error) {
+      this.logger.warn(
+        `Job perpanjang sesi gagal: ${(error as Error).message}`,
+      );
+    }
+  }
+
+  /** Inti BUG-14; dipisah agar bisa dipanggil manual/uji. */
+  async extendLessons(now = new Date()): Promise<number> {
+    const today = startOfDay(now);
+    const horizon = addDays(today, 8 * 7);
+    const pairs = await this.prisma.pair.findMany({
+      where: {
+        status: 'aktif',
+        OR: [{ endsAt: null }, { endsAt: { gt: today } }],
+      },
+      include: { sessions: true },
+    });
+    let createdTotal = 0;
+
+    for (const pair of pairs) {
+      if (!pair.sessions.length) continue;
+      const existing = await this.prisma.lessonSession.findMany({
+        where: {
+          pairId: pair.id,
+          start: { gte: addDays(today, -7), lte: addDays(horizon, 7) },
+        },
+        select: { start: true },
+      });
+      const exactDays = new Set(
+        existing.map((session) => startOfDay(session.start).getTime()),
+      );
+      const perWeek = new Map<number, number>();
+      for (const session of existing) {
+        const key = mondayOf(session.start).getTime();
+        perWeek.set(key, (perWeek.get(key) ?? 0) + 1);
+      }
+      const expectedPerWeek = pair.sessions.length;
+
+      for (const routine of pair.sessions) {
+        const first = nextDateForDay(routine.dayOfWeek, addDays(today, -1));
+        for (let week = 0; week < 8; week += 1) {
+          const date = addDays(first, week * 7);
+          const start = dateAtTime(date, routine.startTime);
+          if (start <= now) continue;
+          if (start < pair.effectiveFrom) continue;
+          if (pair.endsAt && start > pair.endsAt) continue;
+          if (start > horizon) continue;
+          const dayKey = startOfDay(date).getTime();
+          if (exactDays.has(dayKey)) continue;
+          const weekKey = mondayOf(date).getTime();
+          if ((perWeek.get(weekKey) ?? 0) >= expectedPerWeek) continue;
+          await this.prisma.lessonSession.create({
+            data: {
+              pairId: pair.id,
+              subject: routine.subject,
+              start,
+              end: dateAtTime(date, routine.endTime),
+            },
+          });
+          exactDays.add(dayKey);
+          perWeek.set(weekKey, (perWeek.get(weekKey) ?? 0) + 1);
+          createdTotal += 1;
+        }
+      }
+    }
+    return createdTotal;
   }
 
   /** Dijalankan juga lewat `POST /pengelola/pengingat/jalankan`. */
@@ -143,6 +234,8 @@ export class RemindersService implements OnApplicationBootstrap {
       where: {
         start: { gt: now, lte: horizon },
         pair: { status: 'aktif' },
+        // BUG-16: jangan ingatkan sesi cuti/berhenti yang dibatalkan.
+        status: { not: 'dibatalkan' },
       },
       include: {
         pair: {
@@ -226,6 +319,8 @@ export class RemindersService implements OnApplicationBootstrap {
         end: { lt: now, gte: earliest },
         attendance: null,
         pair: { status: 'aktif' },
+        // BUG-16: jangan ingatkan sesi cuti/berhenti yang dibatalkan.
+        status: { not: 'dibatalkan' },
       },
       include: {
         pair: {
@@ -292,6 +387,8 @@ export class RemindersService implements OnApplicationBootstrap {
         start: { lte: now },
         attendance: { validation: 'belum_divalidasi' },
         pair: { status: 'aktif' },
+        // BUG-16: jangan minta validasi sesi cuti/berhenti yang dibatalkan.
+        status: { not: 'dibatalkan' },
       },
       include: {
         pair: {
@@ -435,6 +532,8 @@ export class RemindersService implements OnApplicationBootstrap {
         end: { lt: addDays(now, -2) },
         attendance: null,
         pair: { status: 'aktif' },
+        // BUG-16: sesi cuti/berhenti yang dibatalkan bukan presensi terlewat.
+        status: { not: 'dibatalkan' },
       },
       include: { pair: { include: { tutor: { include: { user: true } } } } },
     });
@@ -583,4 +682,11 @@ const MONTHS = [
 
 function monthLabel(date: Date) {
   return MONTHS[date.getMonth()] ?? '';
+}
+
+/** Awal minggu (Senin) untuk deteksi "sudah ada sesi minggu ini". */
+function mondayOf(date: Date) {
+  const base = startOfDay(date);
+  const offset = (base.getDay() + 6) % 7;
+  return addDays(base, -offset);
 }

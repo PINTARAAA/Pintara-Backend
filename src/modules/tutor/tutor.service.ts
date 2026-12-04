@@ -65,7 +65,11 @@ export class TutorService {
     const tutor = await this.access.tutorProfile(userId);
     const now = new Date();
     const lessons = await this.prisma.lessonSession.findMany({
-      where: { pair: { tutorId: tutor.id, status: 'aktif' } },
+      where: {
+        pair: { tutorId: tutor.id, status: 'aktif' },
+        // BUG-16: sesi cuti/berhenti yang dibatalkan tidak ditampilkan.
+        status: { not: 'dibatalkan' },
+      },
       include: this.lessonInclude,
       orderBy: { start: 'asc' },
     });
@@ -210,7 +214,11 @@ export class TutorService {
     const tutor = await this.access.tutorProfile(userId);
     const now = new Date();
     const lessons = await this.prisma.lessonSession.findMany({
-      where: { pair: { tutorId: tutor.id, status: 'aktif' } },
+      where: {
+        pair: { tutorId: tutor.id, status: 'aktif' },
+        // BUG-16: sesi cuti/berhenti yang dibatalkan tidak ditampilkan.
+        status: { not: 'dibatalkan' },
+      },
       include: this.lessonInclude,
       orderBy: { start: 'asc' },
     });
@@ -238,7 +246,11 @@ export class TutorService {
     const now = new Date();
     const active = month ? monthStart(new Date(month)) : monthStart(now);
     const lessons = await this.prisma.lessonSession.findMany({
-      where: { pair: { tutorId: tutor.id } },
+      where: {
+        pair: { tutorId: tutor.id },
+        // BUG-16: sesi cuti/berhenti yang dibatalkan tidak ditampilkan.
+        status: { not: 'dibatalkan' },
+      },
       include: this.lessonInclude,
       orderBy: { start: 'desc' },
     });
@@ -271,7 +283,11 @@ export class TutorService {
     const now = new Date();
     const active = month ? monthStart(new Date(month)) : monthStart(now);
     const lessons = await this.prisma.lessonSession.findMany({
-      where: { pair: { tutorId: tutor.id } },
+      where: {
+        pair: { tutorId: tutor.id },
+        // BUG-16: sesi cuti/berhenti yang dibatalkan tidak ditampilkan.
+        status: { not: 'dibatalkan' },
+      },
       include: this.lessonInclude,
       orderBy: { start: 'desc' },
     });
@@ -587,6 +603,8 @@ export class TutorService {
       where: {
         pair: { tutorId: tutor.id, status: 'aktif' },
         start: { gte: from, lt: to },
+        // BUG-16: sesi cuti/berhenti yang dibatalkan tidak ditampilkan.
+        status: { not: 'dibatalkan' },
       },
       include: this.lessonInclude,
       orderBy: { start: 'asc' },
