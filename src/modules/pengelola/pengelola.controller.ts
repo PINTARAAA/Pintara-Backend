@@ -114,6 +114,12 @@ export class PengelolaController {
     return this.pengelola.stopRequests(status);
   }
 
+  /** TL-3: detail satu pengajuan berhenti/cuti. */
+  @Get('pengajuan-berhenti/:id')
+  stopRequest(@Param('id') id: string) {
+    return this.pengelola.stopRequest(id);
+  }
+
   @Post('pengajuan-berhenti/:id')
   @HttpCode(200)
   decideStopRequest(
@@ -226,6 +232,12 @@ export class PengelolaController {
   @Get('koreksi-presensi')
   corrections(@Query('status') status?: string) {
     return this.pengelola.corrections(status);
+  }
+
+  /** TL-4: detail satu pengajuan koreksi presensi. */
+  @Get('koreksi-presensi/:id')
+  correction(@Param('id') id: string) {
+    return this.pengelola.correction(id);
   }
 
   @Post('koreksi-presensi/:id')

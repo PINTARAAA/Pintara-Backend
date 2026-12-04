@@ -111,6 +111,8 @@ export class RemindersService implements OnApplicationBootstrap {
     const lateAttendance = await this.remindLateAttendance();
     const pendingOffers = await this.remindPendingOffers();
     const staleRegistrations = await this.remindStaleRegistrations();
+    // BUG-07: tutup pasangan yang tanggal berhentinya sudah tiba.
+    await this.closeEndedPairs();
     return {
       enabled: true,
       schedule,
@@ -389,10 +391,11 @@ export class RemindersService implements OnApplicationBootstrap {
       0,
     );
     const title = `${bills.length} tagihan lewat jatuh tempo`;
-    if (await this.alreadySentToday('tagihan', title)) return 0;
+    if (await this.alreadySentToday('tagihan', 'tagihan-lewat-tempo')) return 0;
     await this.notifications.notifyRole('pengelola', {
       kind: 'tagihan',
       title,
+      digestKey: 'tagihan-lewat-tempo',
       body: `Sisa total Rp${remaining.toLocaleString('id-ID')}`,
       to: '/pengelola/laporan-keuangan/tagihan',
     });
@@ -410,10 +413,11 @@ export class RemindersService implements OnApplicationBootstrap {
     });
     if (!ready) return 0;
     const title = `${ready} presensi siap difinalisasi`;
-    if (await this.alreadySentToday('presensi', title)) return 0;
+    if (await this.alreadySentToday('presensi', 'presensi-siap-final')) return 0;
     await this.notifications.notifyRole('pengelola', {
       kind: 'presensi',
       title,
+      digestKey: 'presensi-siap-final',
       body: now.toLocaleDateString('id-ID', {
         month: 'long',
         year: 'numeric',
@@ -442,7 +446,7 @@ export class RemindersService implements OnApplicationBootstrap {
       perTutor.set(name, (perTutor.get(name) ?? 0) + 1);
     }
     const title = `${sessions.length} presensi belum diisi tutor`;
-    if (await this.alreadySentToday('presensi', title)) return 0;
+    if (await this.alreadySentToday('presensi', 'presensi-belum-diisi')) return 0;
     const body =
       [...perTutor]
         .sort((a, b) => b[1] - a[1])
@@ -451,6 +455,7 @@ export class RemindersService implements OnApplicationBootstrap {
     await this.notifications.notifyRole('pengelola', {
       kind: 'presensi',
       title,
+      digestKey: 'presensi-belum-diisi',
       body,
       to: '/pengelola/presensi',
     });
@@ -469,11 +474,12 @@ export class RemindersService implements OnApplicationBootstrap {
     });
     if (!offers.length) return 0;
     const title = `${offers.length} penawaran belum dijawab`;
-    if (await this.alreadySentToday('penawaran', title)) return 0;
+    if (await this.alreadySentToday('penawaran', 'penawaran-belum-dijawab')) return 0;
     const first = offers[0];
     await this.notifications.notifyRole('pengelola', {
       kind: 'penawaran',
       title,
+      digestKey: 'penawaran-belum-dijawab',
       body: `${first.tutor?.user?.name ?? 'Tutor'} · ${first.subjects.join(', ')} · ${first.studentName}`,
       to: `/pengelola/les/penawaran/${first.id}`,
     });
@@ -493,28 +499,46 @@ export class RemindersService implements OnApplicationBootstrap {
     });
     if (!rows.length) return 0;
     const title = `${rows.length} pendaftaran menunggu lebih dari 2 hari`;
-    if (await this.alreadySentToday('pendaftaran', title)) return 0;
+    if (await this.alreadySentToday('pendaftaran', 'pendaftaran-menunggu')) return 0;
     await this.notifications.notifyRole('pengelola', {
       kind: 'pendaftaran',
       title,
+      digestKey: 'pendaftaran-menunggu',
       body: rows.map((row) => row.number).join(', '),
       to: '/pengelola/pendaftaran',
     });
     return 1;
   }
 
-  /** Dedupe harian: judul yang sama tidak dikirim dua kali pada hari yang sama. */
-  private async alreadySentToday(kind: string, title: string) {
+  /**
+   * BUG-08: dedupe harian berdasarkan kunci kelompok tetap yang disimpan di
+   * `Notification.digestKey`, bukan `title` yang memuat angka dan berubah
+   * setiap kali jumlahnya bergerak.
+   */
+  private async alreadySentToday(kind: string, digestKey: string) {
     const row = await this.prisma.notification.findFirst({
       where: {
         kind,
-        title,
+        digestKey,
         user: { role: 'pengelola' },
         createdAt: { gte: startOfDay(new Date()) },
       },
       select: { id: true },
     });
     return Boolean(row);
+  }
+
+  /**
+   * BUG-07: tutup pasangan yang tanggal berhenti efektifnya sudah tiba.
+   * Dipanggil dari job harian agar persetujuan berhenti di masa depan tidak
+   * memutus sesi/tagihan sebelum waktunya.
+   */
+  private async closeEndedPairs() {
+    const now = startOfDay(new Date());
+    await this.prisma.pair.updateMany({
+      where: { status: 'aktif', endsAt: { lte: now } },
+      data: { status: 'selesai' },
+    });
   }
 
   // ---------- Util ----------

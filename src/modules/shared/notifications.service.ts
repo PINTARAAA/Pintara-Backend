@@ -38,6 +38,8 @@ export interface NotificationInput {
   body: string;
   to: string;
   status?: string;
+  /** BUG-08: kunci kelompok tetap untuk dedupe ringkasan harian. */
+  digestKey?: string;
 }
 
 export type LogNotificationKind =
@@ -65,6 +67,8 @@ export interface NotificationLogInput {
   channel: NotificationChannel;
   recipients: NotificationRecipient[];
   message: string;
+  /** Isi asli untuk penyedia bila `message` sengaja disamarkan (BUG-03). */
+  deliveryMessage?: string;
   subject?: string;
   status?: NotificationLogStatus;
   attempts?: number;
@@ -101,6 +105,7 @@ export class NotificationsService {
         body: input.body,
         to: input.to,
         status: input.status ?? null,
+        digestKey: input.digestKey ?? null,
       },
     });
     // Temuan #51: beri tahu tab yang tersambung lewat SSE.
@@ -124,25 +129,29 @@ export class NotificationsService {
       select: { id: true },
     });
     if (!users.length) return;
-    await this.prisma.notification.createMany({
-      data: users.map((user) => ({
-        userId: user.id,
-        kind: input.kind,
-        title: input.title,
-        body: input.body,
-        to: input.to,
-        status: input.status ?? null,
-      })),
-    });
+    // Dibuat satu per satu agar event SSE membawa `id` seperti event lain
+    // (BUG-12/contract: event dari notifyRole sebelumnya tanpa id).
     for (const user of users) {
-      this.events.emit(user.id, {
-        event: 'notification',
+      const notification = await this.prisma.notification.create({
         data: {
+          userId: user.id,
           kind: input.kind,
           title: input.title,
           body: input.body,
           to: input.to,
-          createdAt: new Date(),
+          status: input.status ?? null,
+          digestKey: input.digestKey ?? null,
+        },
+      });
+      this.events.emit(user.id, {
+        event: 'notification',
+        data: {
+          id: notification.id,
+          kind: notification.kind,
+          title: notification.title,
+          body: notification.body,
+          to: notification.to,
+          createdAt: notification.createdAt,
         },
       });
     }
@@ -165,7 +174,7 @@ export class NotificationsService {
    */
   async logEvent(input: NotificationLogInput) {
     const now = new Date();
-    const text = input.message;
+    const text = input.deliveryMessage ?? input.message;
 
     if (input.channel === 'email') {
       const recipients = input.recipients.filter((item) =>
@@ -177,7 +186,7 @@ export class NotificationsService {
             kind: input.kind,
             channel: input.channel,
             recipients: input.recipients as any,
-            message: text,
+            message: input.message,
             status: 'gagal',
             simulated: false,
             attempts: input.attempts ?? 1,
@@ -205,7 +214,7 @@ export class NotificationsService {
           kind: input.kind,
           channel: input.channel,
           recipients: input.recipients as any,
-          message: text,
+          message: input.message,
           status: failed ? 'gagal' : 'terkirim',
           simulated,
           attempts: input.attempts ?? 1,
@@ -224,7 +233,7 @@ export class NotificationsService {
         kind: input.kind,
         channel: input.channel,
         recipients: input.recipients as any,
-        message: text,
+        message: input.message,
         status: input.status ?? 'terkirim',
         simulated: input.channel === 'whatsapp',
         attempts: input.attempts ?? 1,

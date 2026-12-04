@@ -209,7 +209,7 @@ export class HonorService {
         kind: 'honor',
         title: 'Tutor melaporkan selisih honor',
         body: `${line.name} · ${monthLabel(active)}${note ? ` · ${note}` : ''}`,
-        to: `/pengelola/honor/${monthKey(active)}/${tutorId}`,
+        to: `/pengelola/keuangan/honor/${monthKey(active)}/${tutorId}`,
       });
     }
     return this.detail(tutorId, monthParam);

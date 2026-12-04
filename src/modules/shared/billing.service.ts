@@ -144,20 +144,29 @@ export class BillingService {
     const skipped: { studentId: string; reason: string }[] = [];
     let created = 0;
 
+    // BUG-05: kelompokkan semua pasangan aktif per siswa agar satu tagihan
+    // memuat seluruh mapel siswa, bukan hanya pasangan pertama yang diproses.
+    const pairsByStudent = new Map<string, typeof pairs>();
     for (const pair of pairs) {
-      const student = pair.student;
+      const list = pairsByStudent.get(pair.studentId) ?? [];
+      list.push(pair);
+      pairsByStudent.set(pair.studentId, list);
+    }
+
+    for (const [studentId, studentPairs] of pairsByStudent) {
+      const student = studentPairs[0].student;
       const existing = await this.prisma.bill.findFirst({
-        where: { studentId: student.id, period: month },
+        where: { studentId, period: month },
         select: { id: true },
       });
       if (existing) {
-        skipped.push({ studentId: student.id, reason: 'sudah_ada' });
+        skipped.push({ studentId, reason: 'sudah_ada' });
         continue;
       }
 
       const scheduled = await this.prisma.lessonSession.findMany({
         where: {
-          pairId: pair.id,
+          pairId: { in: studentPairs.map((pair) => pair.id) },
           start: { gte: month, lte: monthEnd(month) },
           status: { not: 'dibatalkan' },
         },
@@ -167,7 +176,7 @@ export class BillingService {
         (session) => session.attendance?.held !== false,
       );
       if (!held.length) {
-        skipped.push({ studentId: student.id, reason: 'tidak_ada_sesi' });
+        skipped.push({ studentId, reason: 'tidak_ada_sesi' });
         continue;
       }
 
@@ -189,7 +198,7 @@ export class BillingService {
         0,
       );
       if (total <= 0) {
-        skipped.push({ studentId: student.id, reason: 'tarif_belum_diisi' });
+        skipped.push({ studentId, reason: 'tarif_belum_diisi' });
         continue;
       }
 
@@ -236,7 +245,11 @@ export class BillingService {
       }
     }
 
-    if (created === 0) {
+    // BUG-09: `already_generated` hanya bila periode itu memang sudah pernah
+    // diterbitkan (ada siswa dengan alasan `sudah_ada`). Bila tidak ada sesi
+    // atau tarif, kembalikan 200 dengan alasan di `skipped` agar FE bisa
+    // menampilkan penyebabnya, bukan klaim palsu "sudah diterbitkan".
+    if (created === 0 && skipped.some((row) => row.reason === 'sudah_ada')) {
       throw ApiException.conflict(
         'already_generated',
         `Tagihan periode ${key} sudah pernah diterbitkan.`,

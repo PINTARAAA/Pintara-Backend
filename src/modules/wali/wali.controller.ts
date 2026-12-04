@@ -130,6 +130,21 @@ export class WaliController {
     return this.wali.schedule(user.id, studentId);
   }
 
+  /** TL-1: daftar pengajuan berhenti/cuti milik wali. */
+  @Get('pengajuan-berhenti')
+  stopRequests(
+    @CurrentUser() user: AuthUser,
+    @Query('siswa') studentId?: string,
+  ) {
+    return this.wali.stopRequests(user.id, studentId);
+  }
+
+  /** TL-2: detail satu pengajuan berhenti/cuti milik wali. */
+  @Get('pengajuan-berhenti/:id')
+  stopRequestDetail(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.wali.stopRequest(user.id, id);
+  }
+
   @Get('jadwal/rutin/:id')
   routine(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.wali.routine(user, id);

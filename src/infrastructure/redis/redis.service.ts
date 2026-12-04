@@ -100,7 +100,9 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       const subscriber = this.client.duplicate({
         lazyConnect: false,
         maxRetriesPerRequest: 1,
-        enableOfflineQueue: false,
+        // Subscriber boleh mengantre selama koneksi `ready`; events.service
+        // tetap menunggu `ready` sebelum subscribe.
+        enableOfflineQueue: true,
         retryStrategy: () => null,
       });
       subscriber.on('error', () => undefined);

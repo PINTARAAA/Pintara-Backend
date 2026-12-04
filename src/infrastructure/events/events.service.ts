@@ -33,6 +33,7 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(EventsService.name);
   private readonly clients = new Map<string, Map<number, Client>>();
   private subscriber: Redis | null = null;
+  private subscribing = false;
   private sequence = 0;
   private retry?: NodeJS.Timeout;
 
@@ -56,9 +57,10 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private ensureSubscriber() {
-    if (this.subscriber || !this.redis.isReady) return;
+    if (this.subscriber || this.subscribing || !this.redis.isReady) return;
     const subscriber = this.redis.createSubscriber();
     if (!subscriber) return;
+    this.subscribing = true;
     subscriber.on('message', (channel, raw) => {
       if (channel !== CHANNEL) return;
       try {
@@ -71,9 +73,34 @@ export class EventsService implements OnModuleInit, OnModuleDestroy {
         /* abaikan payload rusak */
       }
     });
-    subscriber.subscribe(CHANNEL).catch(() => undefined);
-    this.subscriber = subscriber;
-    this.logger.log('SSE memakai Redis pub/sub');
+    const reset = () => {
+      if (this.subscriber === subscriber) this.subscriber = null;
+      this.subscribing = false;
+    };
+    subscriber.on('error', reset);
+    subscriber.on('close', reset);
+    subscriber.on('end', reset);
+
+    // BUG-12: `subscribe` hanya boleh dipanggil setelah koneksi `ready`.
+    // Sebelumnya perintah ditolak (offline queue mati) dan errornya ditelan,
+    // sehingga `this.subscriber` terisi tetapi tidak ada yang mendengar.
+    const subscribe = () => {
+      subscriber
+        .subscribe(CHANNEL)
+        .then(() => {
+          this.subscriber = subscriber;
+          this.logger.log('SSE memakai Redis pub/sub');
+        })
+        .catch(() => {
+          subscriber.disconnect();
+          reset();
+        })
+        .finally(() => {
+          this.subscribing = false;
+        });
+    };
+    if (subscriber.status === 'ready') subscribe();
+    else subscriber.once('ready', subscribe);
   }
 
   /** Kirim satu event ke semua tab milik pengguna tersebut. */

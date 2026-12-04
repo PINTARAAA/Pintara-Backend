@@ -15,9 +15,7 @@ export function serializeAttendanceSession(session: any) {
     tutor: {
       name: tutorName,
       initials: initials(tutorName),
-      ...(pair?.tutor?.user?.avatarUrl
-        ? { avatarUrl: pair.tutor.user.avatarUrl }
-        : {}),
+      avatarUrl: pair?.tutor?.user?.avatarUrl ?? null,
     },
     tutorAttendance: record?.tutorAttendance ?? 'Hadir',
     studentAttendance:
@@ -327,9 +325,7 @@ export function serializeOffer(offer: any) {
       id: offer.tutorId,
       name: offer.tutor?.user?.name ?? '',
       shortName: offer.tutor?.shortName ?? '',
-      ...(offer.tutor?.user?.avatarUrl
-        ? { avatarUrl: offer.tutor.user.avatarUrl }
-        : {}),
+      avatarUrl: offer.tutor?.user?.avatarUrl ?? null,
     },
     subjects: offer.subjects,
     schedule: offer.schedule,
@@ -368,9 +364,7 @@ export function serializePair(pair: any) {
       id: pair.tutorId,
       name: pair.tutor?.user?.name ?? '',
       shortName: pair.tutor?.shortName ?? '',
-      ...(pair.tutor?.user?.avatarUrl
-        ? { avatarUrl: pair.tutor.user.avatarUrl }
-        : {}),
+      avatarUrl: pair.tutor?.user?.avatarUrl ?? null,
     },
     subjects: pair.subjects,
     sessions: (pair.sessions ?? []).map((session: any) => ({
@@ -393,9 +387,7 @@ export function serializeChangeRequest(request: any) {
     tutor: {
       name: request.tutor?.user?.name ?? '',
       shortName: request.tutor?.shortName ?? '',
-      ...(request.tutor?.user?.avatarUrl
-        ? { avatarUrl: request.tutor.user.avatarUrl }
-        : {}),
+      avatarUrl: request.tutor?.user?.avatarUrl ?? null,
     },
     durationMinutes: request.durationMinutes,
     from: { weekday: request.fromWeekday, startTime: request.fromStartTime },

@@ -159,9 +159,7 @@ export class WaliService {
               name: nextTutorName,
               initials: initials(nextTutorName),
               specialty: `Tutor ${nextSession.pair.tutor.subjects.join(' & ')}`,
-              ...(nextSession.pair.tutor.user.avatarUrl
-                ? { avatarUrl: nextSession.pair.tutor.user.avatarUrl }
-                : {}),
+              avatarUrl: nextSession.pair.tutor.user.avatarUrl ?? null,
             },
           }
         : null,
@@ -415,6 +413,37 @@ export class WaliService {
       to: `/pengelola/pengajuan-berhenti/${request.id}`,
     });
     return serializeStopRequest(request, pair.student.name);
+  }
+
+  /** TL-1: pengajuan berhenti/cuti milik wali untuk satu siswa. */
+  async stopRequests(userId: string, studentId?: string) {
+    const rows = await this.prisma.stopRequest.findMany({
+      where: {
+        parentId: userId,
+        ...(studentId ? { studentId } : {}),
+      },
+      include: {
+        student: true,
+        tutor: { include: { user: true } },
+        pair: { include: { sessions: true } },
+      },
+      orderBy: { submittedAt: 'desc' },
+    });
+    return rows.map(serializeStopRequestDetail);
+  }
+
+  /** TL-2: detail satu pengajuan berhenti/cuti milik wali. */
+  async stopRequest(userId: string, id: string) {
+    const row = await this.prisma.stopRequest.findFirst({
+      where: { id, parentId: userId },
+      include: {
+        student: true,
+        tutor: { include: { user: true } },
+        pair: { include: { sessions: true } },
+      },
+    });
+    if (!row) throw ApiException.notFound('Pengajuan tidak ditemukan');
+    return serializeStopRequestDetail(row);
   }
 
   async registrationDefaults(userId: string) {
@@ -719,9 +748,7 @@ export class WaliService {
           tutor: {
             name: pair.tutor.user.name,
             shortName: pair.tutor.shortName,
-            ...(pair.tutor.user.avatarUrl
-              ? { avatarUrl: pair.tutor.user.avatarUrl }
-              : {}),
+            avatarUrl: pair.tutor.user.avatarUrl ?? null,
           },
           location: pair.student.address ?? '',
           since: pair.effectiveFrom,
@@ -770,9 +797,7 @@ export class WaliService {
       tutor: {
         name: pairSession.pair.tutor.user.name,
         shortName: pairSession.pair.tutor.shortName,
-        ...(pairSession.pair.tutor.user.avatarUrl
-          ? { avatarUrl: pairSession.pair.tutor.user.avatarUrl }
-          : {}),
+        avatarUrl: pairSession.pair.tutor.user.avatarUrl ?? null,
       },
       location: pairSession.pair.student.address ?? '',
       since: pairSession.pair.effectiveFrom,
@@ -1259,6 +1284,33 @@ function serializeStopRequest(request: any, studentName: string) {
     reason: request.reason,
     status: request.status,
     submittedAt: request.submittedAt,
+  };
+}
+
+/** TL-1/TL-2: pengajuan berhenti/cuti lengkap untuk layar wali. */
+function serializeStopRequestDetail(request: any) {
+  return {
+    id: request.id,
+    pairId: request.pairId,
+    studentId: request.studentId,
+    studentName: request.student?.name ?? '',
+    tutorName: request.tutor?.user?.name ?? '',
+    type: request.type,
+    effectiveFrom: request.effectiveFrom,
+    until: request.until ?? null,
+    reason: request.reason,
+    status: request.status,
+    submittedAt: request.submittedAt,
+    decidedAt: request.decidedAt ?? null,
+    note: request.note ?? null,
+    routines: (request.pair?.sessions ?? []).map((session: any) => ({
+      id: session.id,
+      subject: session.subject,
+      weekday: session.dayOfWeek,
+      startTime: session.startTime,
+      durationMinutes:
+        timeToMinutes(session.endTime) - timeToMinutes(session.startTime),
+    })),
   };
 }
 

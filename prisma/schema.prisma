@@ -27,6 +27,10 @@ model User {
   avatarFileId String?
   // Temuan #36: password sementara wajib diganti saat pertama masuk.
   mustChangePassword Boolean @default(false)
+  // BUG-04: kredensial lupa-password berlaku berdampingan dengan password lama
+  // agar permintaan reset tidak mengunci pemilik akun. Kedaluwarsa otomatis.
+  temporaryPasswordHash      String?
+  temporaryPasswordExpiresAt DateTime?
   lastLoginAt  DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -206,6 +210,8 @@ model Pair {
   subjects      String[] @default([])
   effectiveFrom DateTime
   status        String   @default("aktif") // aktif | selesai | batal
+  // BUG-07: tanggal berhenti efektif; status baru `selesai` saat tanggal tiba.
+  endsAt        DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
@@ -445,6 +451,8 @@ model Notification {
   body      String
   to        String
   status    String?
+  // BUG-08: kunci kelompok tetap untuk dedupe ringkasan harian (bukan judul).
+  digestKey String?
   readAt    DateTime?
   createdAt DateTime  @default(now())
 
@@ -452,6 +460,7 @@ model Notification {
 
   @@index([userId, readAt])
   @@index([createdAt])
+  @@index([digestKey, createdAt])
 }
 
 model Bill {

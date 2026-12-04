@@ -156,9 +156,7 @@ export class TutorService {
               initials: initials(student?.name ?? ''),
               grade: `Kelas ${student?.grade ?? ''}`,
               // Temuan #52: foto wali tampil di Beranda tutor bila ada.
-              ...(student?.parent?.avatarUrl
-                ? { avatarUrl: student.parent.avatarUrl }
-                : {}),
+              avatarUrl: student?.parent?.avatarUrl ?? null,
             },
             address: student?.address ?? '',
           }
@@ -594,6 +592,8 @@ export class TutorService {
           student: {
             name: lesson.pair.student.name,
             grade: `Kelas ${lesson.pair.student.grade} ${lesson.pair.student.level}`,
+            // TL-9: foto wali selalu ikut (null bila tidak ada).
+            avatarUrl: lesson.pair.student.parent?.avatarUrl ?? null,
           },
           address: lesson.pair.student.address ?? '',
           shortAddress: (lesson.pair.student.address ?? '').split(',')[0],
@@ -811,7 +811,9 @@ export class TutorService {
 
     const schedules = await this.prisma.pairSession.findMany({
       where: { pair: { tutorId: tutor.id, status: 'aktif' } },
-      include: { pair: { include: { student: true } } },
+      include: {
+        pair: { include: { student: true, sessions: true } },
+      },
     });
     const conflicts = schedules.filter(
       (session) =>
@@ -829,7 +831,10 @@ export class TutorService {
             day: session.day,
             startTime: session.startTime,
             endTime: session.endTime,
-            subject: session.subject,
+            // TL-8: subject harus selalu berisi mapel. Utamakan
+            // `PairSession.subject`; data lama yang kosong jatuh ke mapel
+            // pasangan, lalu ke sesi yang cocok, agar tidak pernah "".
+            subject: subjectForSession(session),
             studentName: session.pair?.student?.name ?? '',
           })),
         },
@@ -919,6 +924,32 @@ function filterCorrectionChanges(input: Record<string, any>) {
 
 function displayName(name: string) {
   return /^kak\s/i.test(name) ? name : `Kak ${name}`;
+}
+
+/**
+ * TL-8: mapel untuk item `details.schedules` pada `409 active_schedule`.
+ * Utamakan `PairSession.subject`; bila kosong (data lama/impor) pakai mapel
+ * sesi rutin lain yang cocok, lalu mapel pasangan. Tidak pernah mengembalikan
+ * string kosong agar baris bentrok di FE selalu menyebut mapelnya.
+ */
+function subjectForSession(session: any): string {
+  const own = (session.subject ?? '').trim();
+  if (own) return own;
+  const siblings: any[] = session.pair?.sessions ?? [];
+  const sameSlot = siblings.find(
+    (item: any) =>
+      (item.subject ?? '').trim() &&
+      item.day === session.day &&
+      item.startTime === session.startTime &&
+      item.endTime === session.endTime,
+  );
+  const sibling = sameSlot ?? siblings.find((item: any) => (item.subject ?? '').trim());
+  const fromSibling = (sibling?.subject ?? '').trim();
+  if (fromSibling) return fromSibling;
+  const pairSubjects: string[] = (session.pair?.subjects ?? [])
+    .map((subject: string) => (subject ?? '').trim())
+    .filter(Boolean);
+  return pairSubjects[0] ?? 'Mata pelajaran';
 }
 
 function uniqueMonths(dates: Date[], now: Date) {

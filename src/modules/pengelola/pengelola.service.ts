@@ -103,6 +103,20 @@ export class PengelolaService {
     pair: true,
   } as const;
 
+  private correctionInclude = {
+    session: {
+      include: {
+        attendance: true,
+        pair: {
+          include: {
+            student: true,
+            tutor: { include: { user: true } },
+          },
+        },
+      },
+    },
+  } as const;
+
   private offerInclude = {
     registration: { include: { student: true, parent: true } },
     tutor: { include: { user: true } },
@@ -1124,7 +1138,7 @@ export class PengelolaService {
       kind: 'les',
       title: 'Usulan jadwal les baru',
       body: `${days.join(', ')}, ${dto.startTime}. Buka status pendaftaran untuk menerima atau menolak.`,
-      to: `/wali/pendaftaran/${id}`,
+      to: `/wali/pendaftaran/status?id=${id}`,
     });
     const refreshed = await this.prisma.registration.findUnique({
       where: { id },
@@ -1149,6 +1163,32 @@ export class PengelolaService {
       orderBy: [{ status: 'asc' }, { submittedAt: 'desc' }],
     });
     return rows.map(serializeStopRequestRow);
+  }
+
+  /** TL-3: detail satu pengajuan berhenti/cuti untuk layar Tinjau. */
+  async stopRequest(id: string) {
+    const row = await this.prisma.stopRequest.findUnique({
+      where: { id },
+      include: {
+        student: true,
+        tutor: { include: { user: true } },
+        parent: true,
+        pair: { include: { sessions: true } },
+      },
+    });
+    if (!row) throw ApiException.notFound('Pengajuan tidak ditemukan');
+    return {
+      ...serializeStopRequestRow(row),
+      ...(row.note ? { note: row.note } : {}),
+      routines: (row.pair?.sessions ?? []).map((session: any) => ({
+        id: session.id,
+        subject: session.subject,
+        weekday: session.dayOfWeek,
+        startTime: session.startTime,
+        durationMinutes:
+          timeToMinutes(session.endTime) - timeToMinutes(session.startTime),
+      })),
+    };
   }
 
   async decideStopRequest(userId: string, id: string, dto: StopDecisionDto) {
@@ -1182,10 +1222,17 @@ export class PengelolaService {
 
     if (approved) {
       if (request.type === 'berhenti') {
-        // Pasangan selesai per tanggal efektif; sesi setelahnya dibatalkan.
+        // BUG-07: jangan tutup pasangan sebelum tanggal efektif. Simpan
+        // `endsAt`; job harian menutup pasangan saat tanggalnya tiba, sehingga
+        // sesi/tagihan/pengingat sebelum tanggal berhenti tetap berjalan.
+        const effective = startOfDay(request.effectiveFrom);
+        const today = startOfDay(new Date());
         await this.prisma.pair.update({
           where: { id: request.pairId },
-          data: { status: 'selesai' },
+          data:
+            effective <= today
+              ? { status: 'selesai', endsAt: effective }
+              : { endsAt: effective },
         });
         await this.prisma.lessonSession.updateMany({
           where: {
@@ -1222,7 +1269,7 @@ export class PengelolaService {
         ? 'Pengajuan berhenti/cuti disetujui'
         : 'Pengajuan berhenti/cuti ditolak',
       body: `${request.student.name}${dto.note ? ` · ${dto.note.trim()}` : ''}`,
-      to: '/wali/jadwal',
+      to: `/wali/jadwal/berhenti/${request.id}`,
     });
     return serializeStopRequestRow(updated);
   }
@@ -1459,22 +1506,20 @@ export class PengelolaService {
   async corrections(status?: string) {
     const rows = await this.prisma.attendanceCorrection.findMany({
       where: status ? { status } : undefined,
-      include: {
-        session: {
-          include: {
-            attendance: true,
-            pair: {
-              include: {
-                student: true,
-                tutor: { include: { user: true } },
-              },
-            },
-          },
-        },
-      },
+      include: this.correctionInclude,
       orderBy: [{ status: 'asc' }, { submittedAt: 'desc' }],
     });
     return rows.map(serializeCorrection);
+  }
+
+  /** TL-4: detail satu pengajuan koreksi presensi untuk layar Tinjau. */
+  async correction(id: string) {
+    const row = await this.prisma.attendanceCorrection.findUnique({
+      where: { id },
+      include: this.correctionInclude,
+    });
+    if (!row) throw ApiException.notFound('Pengajuan tidak ditemukan');
+    return serializeCorrection(row);
   }
 
   async decideCorrection(
@@ -1553,7 +1598,7 @@ export class PengelolaService {
           ? 'Koreksi presensi disetujui'
           : 'Koreksi presensi ditolak',
         body: `${updated.session.subject} · ${updated.reason}`,
-        to: `/tutor/presensi/${updated.sessionId}`,
+        to: `/tutor/presensi/status/${updated.sessionId}`,
       });
     }
     if (approved) {
@@ -2033,8 +2078,9 @@ export class PengelolaService {
       },
     });
     const serialized = serializeTutor(tutor);
-    const credentialDelivery = await this.credentials.issue(tutor.user);
-    return { ...serialized, credentialDelivery };
+    // BUG-02: mengubah data tutor tidak boleh menerbitkan kredensial baru;
+    // reset password punya aksi sendiri (`resetAccountPassword`).
+    return serialized;
   }
 
   /** ID user dari profil tutor (dipakai unggah foto, temuan #52). */
@@ -2283,7 +2329,7 @@ export class PengelolaService {
     if (!user) throw ApiException.notFound('Akun tidak ditemukan');
     // Temuan #36: password acak baru, wajib diganti, dan benar-benar dikirim.
     // Password sementara tidak pernah dikembalikan API.
-    const credentialDelivery = await this.credentials.issue(user);
+    const credentialDelivery = await this.credentials.issue(user, 'direset');
     return { email: user.email, credentialDelivery };
   }
 
@@ -2879,6 +2925,12 @@ export class PengelolaService {
         { reason: row.reason ?? 'kontak tidak valid', permanent: true },
       );
     }
+    // BUG-03: kirim ulang kredensial tidak boleh memutar pesan lama (password
+    // bisa sudah diganti). Terbitkan password sementara baru.
+    if (row.kind === 'kredensial-akun') {
+      const resent = await this.resendCredentialLog(row, now);
+      if (resent) return resent;
+    }
     // Temuan #39: kirim ulang benar-benar memanggil penyedia; status diambil
     // dari hasilnya, bukan diasumsikan berhasil.
     const result = await this.notifications.deliverLog(row);
@@ -2926,22 +2978,36 @@ export class PengelolaService {
         continue;
       }
       // Temuan #39: hasil per log mengikuti penyedia.
-      const result = await this.notifications.deliverLog(log);
+      const result =
+        log.kind === 'kredensial-akun'
+          ? await this.resendCredentialLog(log, now)
+          : null;
+      if (result) {
+        if (result.status === 'gagal') stillFailed += 1;
+        else
+          sent.push(
+            (Array.isArray(log.recipients) ? (log.recipients as any[]) : [])
+              .map((recipient) => recipient.name)
+              .join(', '),
+          );
+        continue;
+      }
+      const delivered = await this.notifications.deliverLog(log);
       await this.prisma.notificationLog.update({
         where: { id: log.id },
         data: {
           attempts: log.attempts + 1,
           lastAttemptAt: now,
-          status: result.status,
-          simulated: result.simulated,
-          reason: result.status === 'gagal' ? (result.reason ?? null) : null,
+          status: delivered.status,
+          simulated: delivered.simulated,
+          reason: delivered.status === 'gagal' ? (delivered.reason ?? null) : null,
           reasonShort:
-            result.status === 'gagal' ? (result.reasonShort ?? null) : null,
-          permanent: result.permanent ?? log.permanent,
+            delivered.status === 'gagal' ? (delivered.reasonShort ?? null) : null,
+          permanent: delivered.permanent ?? log.permanent,
           resentAt: now,
         },
       });
-      if (result.status === 'gagal') {
+      if (delivered.status === 'gagal') {
         stillFailed += 1;
         continue;
       }
@@ -2956,6 +3022,40 @@ export class PengelolaService {
   // =====================================================================
   // Helper akun
   // =====================================================================
+
+  /**
+   * BUG-03: kirim ulang log kredensial dengan password sementara baru.
+   * Baris log lama diperbarui (bukan dibuat baru) agar riwayat tetap satu.
+   */
+  private async resendCredentialLog(row: any, now: Date) {
+    const recipients = Array.isArray(row.recipients)
+      ? (row.recipients as any[])
+      : [];
+    const accountId = recipients.find((item) => item.accountId)?.accountId;
+    if (!accountId) return null;
+    const delivery = await this.credentials.resendCredential(accountId);
+    if (!delivery) return null;
+    // `issue()` mencatat log baru; hapus agar riwayat tidak terduplikasi dan
+    // baris lama (yang dikirim ulang) yang diperbarui.
+    if (delivery.logId && delivery.logId !== row.id) {
+      await this.prisma.notificationLog.delete({ where: { id: delivery.logId } }).catch(() => undefined);
+    }
+    const updated = await this.prisma.notificationLog.update({
+      where: { id: row.id },
+      data: {
+        attempts: row.attempts + 1,
+        lastAttemptAt: now,
+        status: delivery.status,
+        simulated: delivery.simulated,
+        reason: delivery.status === 'gagal' ? (delivery.reason ?? null) : null,
+        reasonShort:
+          delivery.status === 'gagal' ? (delivery.reason ?? null) : null,
+        permanent: false,
+        resentAt: now,
+      },
+    });
+    return serializeNotificationLog(updated);
+  }
 
   private async assertUniqueAccount(
     email?: string,
@@ -3352,6 +3452,7 @@ function evaluateTutor(tutor: any, registration: any) {
     name: displayName(tutor.user.name),
     shortName: tutor.shortName,
     initials: tutor.initials || initials(tutor.user.name),
+    avatarUrl: tutor.user?.avatarUrl ?? null,
     education: tutor.education ?? '',
     rating: tutor.rating,
     activeStudents: tutor.pairs.length,

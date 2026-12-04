@@ -77,6 +77,8 @@ export function serializeTutorRow(tutor: any) {
   return {
     id: tutor.id,
     name: tutor.user?.name ?? '',
+    // TL-9: selalu kirim avatarUrl agar FE bisa membedakan null vs tidak ada.
+    avatarUrl: tutor.user?.avatarUrl ?? null,
     subjects: tutor.subjects ?? [],
     levels: tutor.levels ?? [],
     district: tutor.district ?? deriveDistrict(tutor.address),
@@ -157,6 +159,7 @@ export function serializeAccount(user: any, studentIds: string[]) {
     role: user.role,
     name: user.name,
     email: user.email ?? '',
+    avatarUrl: user.avatarUrl ?? null,
     username: user.username,
     phone: user.whatsapp ?? '',
     createdAt: user.createdAt,
@@ -172,6 +175,7 @@ export function serializeAccountRow(user: any, studentIds: string[]) {
     role: user.role,
     name: user.name,
     email: user.email ?? '',
+    avatarUrl: user.avatarUrl ?? null,
     status: accountStatus(user.isActive),
     students: studentIds.length,
   };

@@ -2324,6 +2324,15 @@ describe('Temuan Fase 6 · akun & ketersediaan (#48)', () => {
       'details.schedules harus berupa daftar jadwal',
     );
     assert.ok(conflict.json.error.details.schedules.length > 0);
+    // TL-8: setiap baris bentrok harus menyebut mapel, bukan string kosong.
+    for (const row of conflict.json.error.details.schedules) {
+      hasKeys(row, ['id', 'day', 'startTime', 'endTime', 'subject', 'studentName']);
+      assert.equal(typeof row.subject, 'string', 'subject harus berupa teks');
+      assert.ok(
+        row.subject.trim().length > 0,
+        `subject kosong pada jadwal bentrok: ${JSON.stringify(row)}`,
+      );
+    }
 
     const restored = await api('/tutor/ketersediaan', {
       method: 'PUT',

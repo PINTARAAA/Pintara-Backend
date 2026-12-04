@@ -32,7 +32,15 @@ export class AuthService {
       throw new ApiException(403, 'account_inactive', 'Akun Anda sedang dinonaktifkan');
     }
     const valid = await bcrypt.compare(dto.password, user.passwordHash);
-    if (!valid) {
+    // BUG-04: kredensial sementara dari lupa-password berlaku berdampingan
+    // dengan password lama, bukan menimpanya.
+    const validTemporary =
+      !valid &&
+      Boolean(user.temporaryPasswordHash) &&
+      (!user.temporaryPasswordExpiresAt ||
+        user.temporaryPasswordExpiresAt.getTime() > Date.now()) &&
+      (await bcrypt.compare(dto.password, user.temporaryPasswordHash!));
+    if (!valid && !validTemporary) {
       throw new ApiException(401, 'invalid_credentials', 'Email atau password salah');
     }
 
@@ -44,7 +52,14 @@ export class AuthService {
 
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { lastLoginAt: new Date() },
+      // Kredensial sementara sekali pakai: hapus setelah dipakai.
+      data: validTemporary
+        ? {
+            lastLoginAt: new Date(),
+            temporaryPasswordHash: null,
+            temporaryPasswordExpiresAt: null,
+          }
+        : { lastLoginAt: new Date() },
     });
 
     return {
@@ -113,14 +128,20 @@ export class AuthService {
       data: {
         passwordHash: await bcrypt.hash(dto.newPassword, 10),
         mustChangePassword: false,
+        // Kredensial sementara tidak boleh bertahan setelah password diganti.
+        temporaryPasswordHash: null,
+        temporaryPasswordExpiresAt: null,
       },
     });
     return { ok: true };
   }
 
   /**
-   * Temuan #36: lupa password. Selalu 204 agar keberadaan akun tidak terbuka;
-   * bila akun ada, password sementara baru dikirim lewat saluran #39.
+   * Temuan #36: lupa password. Selalu 204 agar keberadaan akun tidak terbuka.
+   *
+   * BUG-04: tidak menimpa password lama. Kredensial sementara diterbitkan
+   * berdampingan dan kedaluwarsa, sehingga orang lain tidak bisa mengunci
+   * pemilik akun dengan memicunya berulang kali.
    */
   async forgotPassword(identifier: string) {
     const value = identifier.trim().toLowerCase();
@@ -128,7 +149,7 @@ export class AuthService {
       where: { OR: [{ username: value }, { email: value }], isActive: true },
     });
     if (user) {
-      await this.credentials.issue(user);
+      await this.credentials.issueTemporary(user, 'lupa-password');
     }
     return null;
   }

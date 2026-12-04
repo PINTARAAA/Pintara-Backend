@@ -9,7 +9,7 @@ import {
   Query,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
-import { AuthUser, CurrentUser, Public } from '../../common/decorators';
+import { AuthUser, CurrentUser, Public, Roles } from '../../common/decorators';
 import { ConsultationDto, UpdateConsultationDto } from './publik.dto';
 import { PengelolaService } from '../pengelola/pengelola.service';
 import { env } from '../../config/env';
@@ -36,6 +36,7 @@ export class PublikController {
 }
 
 /** Endpoint pengelola untuk menindaklanjuti konsultasi. */
+@Roles('pengelola')
 @Controller('pengelola')
 export class ConsultationController {
   constructor(private readonly pengelola: PengelolaService) {}

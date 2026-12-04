@@ -31,11 +31,12 @@ import { PublikModule } from './modules/publik/publik.module';
             name: 'auth',
             ttl: env.throttleTtlMs,
             limit: env.authThrottleLimit,
-            // Batas ketat hanya untuk login (temuan #13). Throttler bernama
-            // berlaku global bila tidak di-skip, sehingga route lain ikut
-            // terkena 20 req/15 menit tanpa ini.
+            // Batas ketat hanya untuk login, lupa-password, dan konsultasi
+            // publik (temuan #13, BUG-04). Throttler bernama berlaku global
+            // bila tidak di-skip, sehingga route lain ikut terkena batas ini
+            // tanpa pengecualian di bawah.
             skipIf: (context: ExecutionContext) =>
-              !/^\/?auth\/login\/?$/.test(
+              !/^\/?(auth\/login|auth\/lupa-password|publik\/konsultasi)\/?$/.test(
                 `${context.switchToHttp().getRequest()?.path ?? ''}`,
               ),
           },
