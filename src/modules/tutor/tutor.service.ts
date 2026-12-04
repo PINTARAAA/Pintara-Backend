@@ -394,13 +394,29 @@ export class TutorService {
       );
     }
     // Temuan #27: tautkan file dokumentasi bila frontend mengirim id/url.
-    const attachedFile =
-      dto.attachment?.id || dto.attachment?.url
+    // BUG-15: hanya berkas milik tutor ini yang boleh ditautkan; rujukan yang
+    // tidak ditemukan diabaikan agar metadata file orang lain tidak tersimpan.
+    const attachmentRef = dto.attachment?.id || dto.attachment?.url;
+    const attachedFile = dto.attachment?.id
+      ? await this.prisma.file.findFirst({
+          where: { id: dto.attachment.id, uploadedById: userId },
+        })
+      : dto.attachment?.url
         ? await this.prisma.file.findFirst({
-            where: dto.attachment.id
-              ? { id: dto.attachment.id }
-              : { url: dto.attachment.url },
+            where: { url: dto.attachment.url, uploadedById: userId },
           })
+        : null;
+    const attachment = attachmentRef
+      ? attachedFile
+        ? {
+            id: attachedFile.id,
+            name:
+              dto.attachment?.name ?? attachedFile.originalName ?? null,
+            size: dto.attachment?.size ?? attachedFile.size ?? null,
+          }
+        : null
+      : dto.attachment
+        ? { id: null, name: dto.attachment.name, size: dto.attachment.size }
         : null;
     const record = await this.prisma.attendanceRecord.create({
       data: dto.held
@@ -414,11 +430,9 @@ export class TutorService {
             tutorAttendance: 'Hadir',
             topic: dto.topic?.trim() ?? null,
             notes: dto.notes?.trim() ?? null,
-            attachmentId: attachedFile?.id ?? null,
-            attachmentName:
-              dto.attachment?.name ?? attachedFile?.originalName ?? null,
-            attachmentSize:
-              dto.attachment?.size ?? attachedFile?.size ?? null,
+            attachmentId: attachment?.id ?? null,
+            attachmentName: attachment?.name ?? null,
+            attachmentSize: attachment?.size ?? null,
             validation: 'belum_divalidasi',
           }
         : {

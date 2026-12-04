@@ -6,7 +6,7 @@ import {
 } from '@aws-sdk/client-s3';
 import { randomUUID } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
-import { extname, join } from 'node:path';
+import { join } from 'node:path';
 import { env } from '../../config/env';
 import { PrismaService } from '../prisma/prisma.service';
 import { ApiException } from '../../common/errors';
@@ -66,8 +66,11 @@ export class StorageService {
         `Format tidak didukung. Gunakan ${label}.`,
       );
     }
+    // BUG-15: tipe tidak cukup dipercaya dari header multipart kiriman klien.
+    assertSignature(file.buffer, file.mimetype);
 
-    const ext = extname(file.originalname) || mimeExt(file.mimetype);
+    // BUG-15: ekstensi hanya dari tipe yang sudah divalidasi, bukan nama asli.
+    const ext = mimeExt(file.mimetype);
     const key = `${randomUUID()}${ext}`;
     let url: string;
 
@@ -119,7 +122,9 @@ export class StorageService {
     mimeType: string,
     uploadedById?: string,
   ): Promise<UploadedFileResponse> {
-    const ext = extname(originalName) || mimeExt(mimeType);
+    // BUG-15: ekstensi dari MIME dan isi diverifikasi sebelum ditulis.
+    assertSignature(buffer, mimeType);
+    const ext = mimeExt(mimeType);
     const key = `${randomUUID()}${ext}`;
     let url: string;
 
@@ -179,8 +184,51 @@ export class StorageService {
   }
 }
 
+/**
+ * BUG-15: validasi magic bytes tanpa dependency tambahan (`file-type` ESM-only
+ * berisiko di build CJS). Tipe tanpa signature dikenal dilewati agar
+ * kompatibilitas tetap terjaga.
+ */
+const SIGNATURES: Record<string, (buffer: Buffer) => boolean> = {
+  'image/jpeg': (buffer) =>
+    buffer.length >= 3 &&
+    buffer[0] === 0xff &&
+    buffer[1] === 0xd8 &&
+    buffer[2] === 0xff,
+  'image/png': (buffer) =>
+    buffer.length >= 4 &&
+    buffer[0] === 0x89 &&
+    buffer[1] === 0x50 &&
+    buffer[2] === 0x4e &&
+    buffer[3] === 0x47,
+  'image/webp': (buffer) =>
+    buffer.length >= 12 &&
+    buffer.toString('latin1', 0, 4) === 'RIFF' &&
+    buffer.toString('latin1', 8, 12) === 'WEBP',
+  'application/pdf': (buffer) =>
+    buffer.length >= 4 && buffer.toString('latin1', 0, 4) === '%PDF',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': (
+    buffer,
+  ) =>
+    buffer.length >= 4 &&
+    buffer[0] === 0x50 &&
+    buffer[1] === 0x4b &&
+    buffer[2] === 0x03 &&
+    buffer[3] === 0x04,
+};
+
+function assertSignature(buffer: Buffer, mime: string) {
+  const check = SIGNATURES[mime];
+  if (check && !check(buffer)) {
+    throw ApiException.unprocessable(
+      'Isi berkas tidak sesuai dengan format yang didukung.',
+    );
+  }
+}
+
 function mimeExt(mime: string) {
   if (mime === 'image/png') return '.png';
+  if (mime === 'image/webp') return '.webp';
   if (mime === 'application/pdf') return '.pdf';
   if (
     mime ===

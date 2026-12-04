@@ -19,6 +19,13 @@ import assert from 'node:assert/strict';
 const BASE = (process.env.API_URL ?? 'http://localhost:4000').replace(/\/$/, '');
 const PASSWORD = process.env.SMOKE_PASSWORD ?? 'pintara123';
 
+// BUG-15: isi berkas kini divalidasi magic bytes, jadi fixture harus memakai
+// signature JPEG yang sah walau isinya bukan gambar utuh.
+const JPEG_BODY = Buffer.from([
+  0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+  0xff, 0xd9,
+]);
+
 const state = {
   wali: null,
   tutor: null,
@@ -908,7 +915,7 @@ describe('Pengelola', () => {
       upload(`/pengelola/honor/${month}/${entry.tutorId}/bayar`, {
         token: state.pengelola.token,
         fields: { method, paidAt: `2026-12-0${day}`, amount },
-        file: { name: 'bukti.jpg', body: 'fake-image' },
+        file: { name: 'bukti.jpg', body: JPEG_BODY },
       });
 
     const one = await pay(paidBefore + first, 'transfer', 1);
@@ -1684,7 +1691,7 @@ describe('Temuan Fase 4', () => {
     const uploaded = await upload('/tutor/dokumentasi', {
       token: state.tutor.token,
       field: 'file',
-      file: { name: 'dokumentasi-e2e.jpg', body: 'foto sesi e2e' },
+      file: { name: 'dokumentasi-e2e.jpg', body: JPEG_BODY },
     });
     assert.equal(uploaded.status, 201, JSON.stringify(uploaded.json));
     hasKeys(uploaded.json, ['name', 'size', 'url']);
@@ -1751,7 +1758,7 @@ describe('Temuan Fase 4', () => {
     const result = await upload(`/pengelola/tagihan/${row.id}/pembayaran`, {
       token: state.pengelola.token,
       fields: { amount: 1000, paidAt, method: 'Transfer bank' },
-      file: { name: 'bukti-e2e.jpg', body: 'bukti transfer e2e' },
+      file: { name: 'bukti-e2e.jpg', body: JPEG_BODY },
     });
     assert.equal(result.status, 200, JSON.stringify(result.json));
     const payment = result.json.payments.find(
