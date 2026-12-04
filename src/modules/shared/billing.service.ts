@@ -246,10 +246,16 @@ export class BillingService {
     }
 
     // BUG-09: `already_generated` hanya bila periode itu memang sudah pernah
-    // diterbitkan (ada siswa dengan alasan `sudah_ada`). Bila tidak ada sesi
-    // atau tarif, kembalikan 200 dengan alasan di `skipped` agar FE bisa
-    // menampilkan penyebabnya, bukan klaim palsu "sudah diterbitkan".
-    if (created === 0 && skipped.some((row) => row.reason === 'sudah_ada')) {
+    // diterbitkan untuk *semua* siswa (`sudah_ada`). Bila ada siswa yang
+    // dilewati karena tidak ada sesi atau tarif, kembalikan 200 dengan alasan
+    // di `skipped` agar FE bisa menampilkan penyebabnya, bukan klaim palsu
+    // "sudah diterbitkan". `skipped.length > 0` menjaga kasus tanpa pasangan
+    // aktif agar tidak dianggap sudah diterbitkan.
+    if (
+      created === 0 &&
+      skipped.length > 0 &&
+      skipped.every((row) => row.reason === 'sudah_ada')
+    ) {
       throw ApiException.conflict(
         'already_generated',
         `Tagihan periode ${key} sudah pernah diterbitkan.`,

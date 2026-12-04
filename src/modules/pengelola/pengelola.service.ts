@@ -2302,7 +2302,8 @@ export class PengelolaService {
     await this.prisma.user.update({
       where: { id },
       data: {
-        role: dto.role,
+        // BUG-25: peran tidak boleh diganti lewat ubah akun; perubahan peran
+        // meninggalkan profil tutor/pasangan les yang tidak konsisten.
         name,
         email,
         username,

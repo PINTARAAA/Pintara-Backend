@@ -52,12 +52,16 @@ export class AuthService {
 
     await this.prisma.user.update({
       where: { id: user.id },
-      // Kredensial sementara sekali pakai: hapus setelah dipakai.
+      // BUG-28: bila masuk memakai password sementara, promosikan kredensial
+      // itu menjadi password utama lalu kosongkan kolom sementara. Password
+      // lama baru gugur di titik ini, jadi BUG-04 tetap tertutup.
       data: validTemporary
         ? {
             lastLoginAt: new Date(),
+            passwordHash: user.temporaryPasswordHash!,
             temporaryPasswordHash: null,
             temporaryPasswordExpiresAt: null,
+            mustChangePassword: true,
           }
         : { lastLoginAt: new Date() },
     });
@@ -70,8 +74,9 @@ export class AuthService {
       email: user.email,
       whatsapp: user.whatsapp,
       avatarUrl: user.avatarUrl,
-      // Temuan #36: FE membuka layar Ganti Password setelah login.
-      mustChangePassword: user.mustChangePassword,
+      // Temuan #36: FE membuka layar Ganti Password setelah login. `user` masih
+      // nilai lama, jadi cabang sementara harus melaporkan `true` eksplisit.
+      mustChangePassword: validTemporary ? true : user.mustChangePassword,
       token,
     };
   }
@@ -99,8 +104,20 @@ export class AuthService {
   async changePassword(userId: string, dto: ChangePasswordDto) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw ApiException.unauthorized('Akun tidak ditemukan');
-    const valid = await bcrypt.compare(dto.currentPassword, user.passwordHash);
-    if (!valid) {
+    const validCurrent = await bcrypt.compare(
+      dto.currentPassword,
+      user.passwordHash,
+    );
+    // BUG-28: jaring pengaman bila password sementara belum dipromosikan lewat
+    // login. Password sementara yang belum kedaluwarsa boleh dipakai sebagai
+    // "password saat ini" lalu dipromosikan ke password utama.
+    const validTemporary =
+      !validCurrent &&
+      Boolean(user.temporaryPasswordHash) &&
+      (!user.temporaryPasswordExpiresAt ||
+        user.temporaryPasswordExpiresAt.getTime() > Date.now()) &&
+      (await bcrypt.compare(dto.currentPassword, user.temporaryPasswordHash!));
+    if (!validCurrent && !validTemporary) {
       throw new ApiException(
         400,
         'invalid_password',

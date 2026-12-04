@@ -100,7 +100,9 @@ export class CredentialsService {
       data: {
         temporaryPasswordHash: await this.hash(password),
         temporaryPasswordExpiresAt: new Date(Date.now() + ttlMs),
-        mustChangePassword: true,
+        // BUG-04/BUG-28: jangan set `mustChangePassword` di sini. Flag itu
+        // hanya di-set saat login berhasil memakai password sementara, agar
+        // orang lain tidak bisa memaksa pemilik ke layar Ganti Password.
       },
     });
     return this.send(user, password, context, 'kredensial-akun');
