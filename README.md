@@ -335,6 +335,7 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | POST | `/wali/jadwal/:routineId/berhenti` | wali |
 | POST | `/wali/pengajuan-jadwal` | wali |
 | GET | `/wali/pengajuan-jadwal/:id` | wali |
+| POST | `/wali/pengajuan-jadwal/:id/konfirmasi` | wali |
 | GET | `/wali/presensi`, `/wali/presensi/:id` | wali |
 | POST | `/wali/presensi/:id/setujui`, `/wali/presensi/:id/keberatan`, `/wali/presensi/:id/ulasan` | wali |
 | GET | `/wali/riwayat-les` | wali |
@@ -349,6 +350,8 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | GET | `/tutor/riwayat` | tutor |
 | GET | `/tutor/jadwal`, `/tutor/jadwal/:id` | tutor |
 | POST | `/tutor/pengajuan-jadwal` | tutor |
+| GET | `/tutor/pengajuan-jadwal/:id` | tutor |
+| POST | `/tutor/pengajuan-jadwal/:id/konfirmasi` | tutor |
 | GET | `/tutor/penawaran`, `/tutor/penawaran/:id` | tutor |
 | POST | `/tutor/penawaran/:id/terima`, `/tutor/penawaran/:id/tolak` | tutor |
 | GET | `/tutor/honor`, `/tutor/honor/:bulan` | tutor |
