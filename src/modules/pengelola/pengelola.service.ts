@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { PrismaService } from '../../infrastructure/prisma/prisma.service';
@@ -85,6 +85,8 @@ const BUFFER_MINUTES = 15;
 
 @Injectable()
 export class PengelolaService {
+  private readonly logger = new Logger(PengelolaService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
@@ -334,15 +336,25 @@ export class PengelolaService {
       );
     }
     let studentId = registration.studentId;
-    if (!studentId) {
+    const studentData = {
+      name: registration.studentName,
+      grade: registration.grade,
+      level: registration.level,
+      school: registration.school,
+      address: registration.address,
+    };
+    if (studentId) {
+      // BUG-23: data pendaftaran yang dikoreksi pengelola harus ikut masuk ke
+      // Student, termasuk untuk pendaftaran yang sudah punya studentId.
+      await this.prisma.student.update({
+        where: { id: studentId },
+        data: studentData,
+      });
+    } else {
       const student = await this.prisma.student.create({
         data: {
           parentId: registration.parentId,
-          name: registration.studentName,
-          grade: registration.grade,
-          level: registration.level,
-          school: registration.school,
-          address: registration.address,
+          ...studentData,
         },
       });
       studentId = student.id;
@@ -421,10 +433,28 @@ export class PengelolaService {
       data.perWeek = Number(dto.frequency) || registration.perWeek;
     }
     if (dto.notes !== undefined) data.notes = dto.notes.trim() || null;
-    const updated = await this.prisma.registration.update({
-      where: { id },
-      data,
-      include: this.registrationInclude,
+    const updated = await this.prisma.$transaction(async (tx) => {
+      const saved = await tx.registration.update({
+        where: { id },
+        data,
+        include: this.registrationInclude,
+      });
+      // BUG-23: Student dibuat saat wali mengirim pendaftaran, jadi koreksi
+      // pengelola juga harus disalin ke Student agar jadwal dan tagihan (tarif
+      // per jenjang) memakai data terbaru.
+      if (saved.studentId) {
+        await tx.student.update({
+          where: { id: saved.studentId },
+          data: {
+            name: saved.studentName,
+            grade: saved.grade,
+            level: saved.level,
+            school: saved.school,
+            address: saved.address,
+          },
+        });
+      }
+      return saved;
     });
     return serializePengelolaRegistration(updated);
   }
@@ -815,6 +845,7 @@ export class PengelolaService {
     }));
     return {
       offerId,
+      studentId: registration.studentId,
       student: {
         name: registration.studentName,
         grade: registration.grade,
@@ -1522,6 +1553,21 @@ export class PengelolaService {
           message: `${ids.length} presensi difinalkan. Rekap honor ${active.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} siap dihitung di PINTARA.`,
         });
       }
+      // TL-10: rekap honor yang sudah ada ikut diperbarui agar jumlah sesinya
+      // tidak tertinggal dari `sessionList` setelah presensi difinalkan.
+      const recap = await this.prisma.honorRecap.findUnique({
+        where: { month: monthKey(active) },
+        select: { id: true },
+      });
+      if (recap) {
+        try {
+          await this.calculateHonor(monthKey(active));
+        } catch (error) {
+          this.logger.warn(
+            `Hitung ulang honor ${monthKey(active)} gagal: ${(error as Error).message}`,
+          );
+        }
+      }
     }
     return ids.length;
   }
@@ -1790,10 +1836,17 @@ export class PengelolaService {
     const finals = await this.finalLessons(active);
     const existing = await this.prisma.honorRecap.findUnique({
       where: { month: monthKey(active) },
-      include: { lines: { include: { payments: { include: { proofFile: true } } } } },
+      include: {
+        lines: {
+          include: {
+            payments: { include: { proofFile: true } },
+            confirmation: true,
+          },
+        },
+      },
     });
-    const oldPayments = new Map(
-      (existing?.lines ?? []).map((line) => [line.tutorId, line.payments ?? []]),
+    const oldLines = new Map(
+      (existing?.lines ?? []).map((line) => [line.tutorId, line]),
     );
     const grouped = new Map<
       string,
@@ -1824,49 +1877,25 @@ export class PengelolaService {
       }
       return true;
     });
-    const recap = await this.prisma.honorRecap.upsert({
-      where: { month: monthKey(active) },
-      create: { month: monthKey(active), calculatedAt: now, skipped },
-      update: { calculatedAt: now, skipped },
-    });
-    await this.prisma.honorLine.deleteMany({ where: { recapId: recap.id } });
-    for (const honor of honors) {
-      const lines = [...honor.subjects].map(([subject, sessions]) => ({
-        subject,
-        sessions,
-        rate: honor.rate ?? 0,
-        amount: sessions * (honor.rate ?? 0),
-      }));
-      const created = await this.prisma.honorLine.create({
-        data: {
-          recapId: recap.id,
-          tutorId: honor.tutorId,
-          name: honor.name,
-          shortName: honor.shortName,
-          subjectLines: lines,
-          sessions: lines.reduce((sum, line) => sum + line.sessions, 0),
-          total: lines.reduce((sum, line) => sum + line.amount, 0),
-          method: honor.method,
-          methodNote: honor.methodNote,
+    const newTutorIds = new Set(honors.map((honor) => honor.tutorId));
+    // BUG-22: baris yang sudah dikonfirmasi/dibayar tidak boleh hilang hanya
+    // karena tutor tersebut tidak lagi masuk rekap baru.
+    const locked = (existing?.lines ?? []).filter(
+      (line) =>
+        !newTutorIds.has(line.tutorId) &&
+        (line.payments.length > 0 || Boolean(line.confirmation)),
+    );
+    if (locked.length) {
+      throw ApiException.conflict(
+        'honor_locked',
+        'Honor tutor berikut sudah dikonfirmasi atau dibayar, jadi rekap tidak bisa dihitung ulang.',
+        {
+          tutors: locked.map((line) => ({
+            id: line.tutorId,
+            name: line.name,
+          })),
         },
-      });
-      // Temuan #34: seluruh riwayat pembayaran lama ikut dipindahkan ke baris
-      // honor yang baru, bukan hanya pembayaran terakhir.
-      const history = oldPayments.get(honor.tutorId) ?? [];
-      for (const payment of history) {
-        await this.prisma.honorPayment.create({
-          data: {
-            honorLineId: created.id,
-            amount: payment.amount,
-            method: payment.method,
-            paidAt: payment.paidAt,
-            proofFileId: payment.proofFileId,
-            proofName: payment.proofName,
-            proofSize: payment.proofSize,
-            recordedAt: payment.recordedAt,
-          },
-        });
-      }
+      );
     }
     const totals = new Map(
       honors.map((honor) => [
@@ -1877,16 +1906,74 @@ export class PengelolaService {
         ),
       ]),
     );
+    const confirmationReset: string[] = [];
+    await this.prisma.$transaction(async (tx) => {
+      const recap = await tx.honorRecap.upsert({
+        where: { month: monthKey(active) },
+        create: { month: monthKey(active), calculatedAt: now, skipped },
+        update: { calculatedAt: now, skipped },
+      });
+      const staleIds = (existing?.lines ?? [])
+        .filter((line) => !newTutorIds.has(line.tutorId))
+        .map((line) => line.id);
+      if (staleIds.length) {
+        await tx.honorLine.deleteMany({ where: { id: { in: staleIds } } });
+      }
+      for (const honor of honors) {
+        const lines = [...honor.subjects].map(([subject, sessions]) => ({
+          subject,
+          sessions,
+          rate: honor.rate ?? 0,
+          amount: sessions * (honor.rate ?? 0),
+        }));
+        const data = {
+          name: honor.name,
+          shortName: honor.shortName,
+          subjectLines: lines,
+          sessions: lines.reduce((sum, line) => sum + line.sessions, 0),
+          total: totals.get(honor.tutorId) ?? 0,
+          method: honor.method,
+          methodNote: honor.methodNote,
+        };
+        const old = oldLines.get(honor.tutorId);
+        if (old) {
+          await tx.honorLine.update({ where: { id: old.id }, data });
+          // Total berubah setelah tutor konfirmasi -> konfirmasi lama tidak
+          // lagi mewakili angka baru, kosongkan secara sengaja.
+          if (old.confirmation && old.total !== data.total) {
+            await tx.honorConfirmation.delete({
+              where: { honorLineId: old.id },
+            });
+            confirmationReset.push(honor.tutorId);
+          }
+        } else {
+          await tx.honorLine.create({
+            data: { recapId: recap.id, tutorId: honor.tutorId, ...data },
+          });
+        }
+      }
+    });
+    const changedTutorIds = honors
+      .filter((honor) => {
+        const old = oldLines.get(honor.tutorId);
+        return !old || old.total !== (totals.get(honor.tutorId) ?? 0);
+      })
+      .map((honor) => honor.tutorId);
     const tutorUsers = await this.prisma.tutorProfile.findMany({
-      where: { id: { in: [...totals.keys()] } },
+      where: { id: { in: changedTutorIds } },
       include: { user: true },
     });
+    const resetSet = new Set(confirmationReset);
     await Promise.all(
       tutorUsers.map((tutor) =>
         this.notifications.create(tutor.userId, {
           kind: 'rekap',
-          title: `Rekap honor ${active.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} siap`,
-          body: `Rp${(totals.get(tutor.id) ?? 0).toLocaleString('id-ID')} · lihat rincian di PINTARA`,
+          title: resetSet.has(tutor.id)
+            ? 'Rekap honor diperbarui'
+            : `Rekap honor ${active.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })} siap`,
+          body: resetSet.has(tutor.id)
+            ? `Total honor berubah menjadi Rp${(totals.get(tutor.id) ?? 0).toLocaleString('id-ID')}. Mohon konfirmasi ulang.`
+            : `Rp${(totals.get(tutor.id) ?? 0).toLocaleString('id-ID')} · lihat rincian di PINTARA`,
           to: '/tutor/riwayat',
         }),
       ),
@@ -1894,12 +1981,7 @@ export class PengelolaService {
     return {
       tutors: honors.length,
       total: honors.reduce(
-        (sum, honor) =>
-          sum +
-          [...honor.subjects.values()].reduce(
-            (lineSum, sessions) => lineSum + sessions * (honor.rate ?? 0),
-            0,
-          ),
+        (sum, honor) => sum + (totals.get(honor.tutorId) ?? 0),
         0,
       ),
     };
@@ -2415,6 +2497,7 @@ export class PengelolaService {
   async linkableStudents() {
     const rows = await this.prisma.student.findMany({
       where: { isActive: true },
+      include: { parent: { select: { id: true, name: true } } },
       orderBy: { name: 'asc' },
     });
     return rows.map(linkedStudent);
@@ -3193,6 +3276,36 @@ export class PengelolaService {
   }
 
   private async findScheduleConflict(draft: any, sessions: any[]) {
+    // BUG-26: cocokkan siswa berdasarkan ID, bukan nama. Draf baru mungkin
+    // hanya membawa offer/pendaftaran, jadi ID-nya diturunkan di sini.
+    const studentId =
+      draft.studentId ??
+      draft.student?.id ??
+      (draft.pairId
+        ? (
+            await this.prisma.pair.findUnique({
+              where: { id: draft.pairId },
+              select: { studentId: true },
+            })
+          )?.studentId
+        : null) ??
+      (draft.registrationId
+        ? (
+            await this.prisma.registration.findUnique({
+              where: { id: draft.registrationId },
+              select: { studentId: true },
+            })
+          )?.studentId
+        : null) ??
+      (draft.offerId
+        ? (
+            await this.prisma.tutorOffer.findUnique({
+              where: { id: draft.offerId },
+              include: { registration: { select: { studentId: true } } },
+            })
+          )?.registration.studentId
+        : null) ??
+      null;
     for (let index = 0; index < sessions.length; index += 1) {
       const session = sessions[index];
       for (let prior = 0; prior < index; prior += 1) {
@@ -3242,7 +3355,7 @@ export class PengelolaService {
               },
             };
           }
-          if (pair.student.name === draft.student?.name) {
+          if (studentId && pair.studentId === studentId) {
             return {
               index,
               with: 'siswa',
@@ -3289,6 +3402,7 @@ export class PengelolaService {
       {
         pairId: pair?.id,
         tutor: pair?.tutorId ? { id: pair.tutorId } : undefined,
+        studentId: pair?.studentId ?? request.studentId,
         student: pair?.student
           ? { name: pair.student.name }
           : { name: request.student?.name },
@@ -3537,6 +3651,7 @@ function draftFromPair(pair: any) {
   return {
     pairId: pair.id,
     offerId: pair.offerId ?? undefined,
+    studentId: pair.studentId,
     student: {
       name: pair.student.name,
       grade: pair.student.grade,

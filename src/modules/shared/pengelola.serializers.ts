@@ -150,6 +150,14 @@ export function linkedStudent(student: any) {
     name: student.name,
     grade: gradeLabel(student.grade, student.level),
     status: accountStatus(student.isActive),
+    // TL-16: info wali hanya dikirim bila query menyertakan relasi parent.
+    ...(student.parent !== undefined
+      ? {
+          parent: student.parent
+            ? { id: student.parent.id, name: student.parent.name }
+            : null,
+        }
+      : {}),
   };
 }
 

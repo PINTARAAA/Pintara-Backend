@@ -33,6 +33,8 @@ export interface ReminderResult {
   attendance: number;
   validation: number;
   failing: number;
+  /** BUG-14: jumlah sesi baru dari perpanjangan otomatis. */
+  extended: number;
   /** Temuan #53: ringkasan harian untuk pengelola. */
   overdueBills: number;
   readyToFinalize: number;
@@ -54,7 +56,17 @@ export class RemindersService implements OnApplicationBootstrap {
   ) {}
 
   async onApplicationBootstrap() {
-    if (!env.remindersOnStart) return;
+    if (!env.remindersOnStart) {
+      // BUG-14: server yang baru menyala tetap memperpanjang sesi walau
+      // pengingat otomatis saat start dimatikan.
+      if (!env.remindersEnabled) return;
+      await this.extendLessons(new Date()).catch((error) => {
+        this.logger.warn(
+          `Perpanjang sesi awal gagal: ${error?.message ?? error}`,
+        );
+      });
+      return;
+    }
     // Dijalankan sekali saat start agar pengingat tidak menunggu 10 menit
     // pertama; kegagalan job tidak boleh menggagalkan bootstrap API.
     await this.run().catch((error) => {
@@ -103,6 +115,24 @@ export class RemindersService implements OnApplicationBootstrap {
       },
       include: { sessions: true },
     });
+    // BUG-14: sesi "sekali" yang sudah disetujui berpindah ke tanggal lain,
+    // meninggalkan tanggal asal kosong. Tanggal asal itu harus dianggap sudah
+    // terisi agar tidak dibuat ulang oleh job ini.
+    const moved = await this.prisma.scheduleChangeRequest.findMany({
+      where: {
+        pairId: { in: pairs.map((pair) => pair.id) },
+        scope: 'sekali',
+        status: 'disetujui',
+        effectiveDate: { gte: addDays(today, -7), lte: addDays(horizon, 7) },
+      },
+      select: { pairId: true, effectiveDate: true },
+    });
+    const movedByPair = new Map<string, Set<number>>();
+    for (const request of moved) {
+      const days = movedByPair.get(request.pairId) ?? new Set<number>();
+      days.add(startOfDay(request.effectiveDate).getTime());
+      movedByPair.set(request.pairId, days);
+    }
     let createdTotal = 0;
 
     for (const pair of pairs) {
@@ -117,6 +147,9 @@ export class RemindersService implements OnApplicationBootstrap {
       const exactDays = new Set(
         existing.map((session) => startOfDay(session.start).getTime()),
       );
+      for (const day of movedByPair.get(pair.id) ?? []) {
+        exactDays.add(day);
+      }
       const perWeek = new Map<number, number>();
       for (const session of existing) {
         const key = mondayOf(session.start).getTime();
@@ -163,6 +196,7 @@ export class RemindersService implements OnApplicationBootstrap {
         attendance: 0,
         validation: 0,
         failing: 0,
+        extended: 0,
         overdueBills: 0,
         readyToFinalize: 0,
         lateAttendance: 0,
@@ -204,12 +238,16 @@ export class RemindersService implements OnApplicationBootstrap {
     const staleRegistrations = await this.remindStaleRegistrations();
     // BUG-07: tutup pasangan yang tanggal berhentinya sudah tiba.
     await this.closeEndedPairs();
+    // BUG-14: job ini idempoten (hanya menambah tanggal kosong), jadi aman
+    // ikut dijalankan dari cron, bootstrap, dan tombol jalankan manual.
+    const extended = await this.extendLessons(new Date());
     return {
       enabled: true,
       schedule,
       attendance,
       validation,
       failing,
+      extended,
       overdueBills,
       readyToFinalize,
       lateAttendance,

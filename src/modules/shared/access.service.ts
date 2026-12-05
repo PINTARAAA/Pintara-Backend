@@ -15,19 +15,34 @@ export class AccessService {
       if (!student) throw ApiException.notFound('Siswa tidak ditemukan');
       return student;
     }
-    const student = await this.prisma.student.findFirst({
-      where: { parentId: userId },
+    // BUG-18: tanpa `studentId` dan tanpa siswa terdaftar, kembalikan null
+    // agar pemanggil bisa membalas keadaan kosong, bukan 404.
+    return this.prisma.student.findFirst({
+      where: this.waliStudentWhere(userId),
       orderBy: { createdAt: 'asc' },
     });
-    if (!student) throw ApiException.notFound('Siswa tidak ditemukan');
-    return student;
   }
 
   async waliStudents(userId: string) {
     return this.prisma.student.findMany({
-      where: { parentId: userId },
+      where: this.waliStudentWhere(userId),
       orderBy: { createdAt: 'asc' },
     });
+  }
+
+  /**
+   * BUG-13: siswa yang pendaftarannya masih menunggu atau ditolak tidak boleh
+   * muncul di pilihan anak. Siswa dianggap terdaftar bila punya pasangan les
+   * atau pendaftaran terverifikasi.
+   */
+  private waliStudentWhere(userId: string) {
+    return {
+      parentId: userId,
+      OR: [
+        { pairs: { some: {} } },
+        { registrations: { some: { status: 'terverifikasi' } } },
+      ],
+    };
   }
 
   async tutorProfile(userId: string) {
