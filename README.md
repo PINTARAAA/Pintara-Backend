@@ -98,8 +98,11 @@ src/
     wali/ tutor/ pengelola/ publik/
 scripts/smoke.mjs        # smoke test end-to-end (server harus aktif)
 tests/                   # suite e2e berbasis node:test
+bruno/pintara-api/       # collection Bruno seluruh endpoint + Smoke
+bruno/generate-collection.mjs  # generator .bru dari manifest
 docs/API.md              # referensi endpoint
 docs/CONTRACT.md         # pemetaan kontrak frontend
+docs/BRUNO.md            # panduan uji manual via Bruno/curl
 ```
 
 ## Menjalankan
@@ -335,6 +338,7 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | POST | `/wali/jadwal/:routineId/berhenti` | wali |
 | POST | `/wali/pengajuan-jadwal` | wali |
 | GET | `/wali/pengajuan-jadwal/:id` | wali |
+| POST | `/wali/pengajuan-jadwal/:id/konfirmasi` | wali |
 | GET | `/wali/presensi`, `/wali/presensi/:id` | wali |
 | POST | `/wali/presensi/:id/setujui`, `/wali/presensi/:id/keberatan`, `/wali/presensi/:id/ulasan` | wali |
 | GET | `/wali/riwayat-les` | wali |
@@ -349,6 +353,8 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | GET | `/tutor/riwayat` | tutor |
 | GET | `/tutor/jadwal`, `/tutor/jadwal/:id` | tutor |
 | POST | `/tutor/pengajuan-jadwal` | tutor |
+| GET | `/tutor/pengajuan-jadwal/:id` | tutor |
+| POST | `/tutor/pengajuan-jadwal/:id/konfirmasi` | tutor |
 | GET | `/tutor/penawaran`, `/tutor/penawaran/:id` | tutor |
 | POST | `/tutor/penawaran/:id/terima`, `/tutor/penawaran/:id/tolak` | tutor |
 | GET | `/tutor/honor`, `/tutor/honor/:bulan` | tutor |
@@ -399,6 +405,13 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | POST | `/{wali,tutor,pengelola}/notifikasi/:id/read`, `/notifikasi/read-all` | alias |
 
 Detail payload, contoh `curl`, dan bentuk respons ada di [`docs/API.md`](docs/API.md). Pemetaan tipe frontend ada di [`docs/CONTRACT.md`](docs/CONTRACT.md).
+
+Untuk menguji seluruh API dari satu tempat, buka collection
+[`bruno/pintara-api`](bruno/pintara-api) di Bruno. Jalankan **00 Bootstrap**
+lalu folder modul, atau **00 Smoke** untuk cek cepat yang aman diulang. Detail
+urutan dan catatan endpoint manual ada di
+[`bruno/pintara-api/README.md`](bruno/pintara-api/README.md); panduan cURL ada
+di [`docs/BRUNO.md`](docs/BRUNO.md).
 
 ## Aturan Penting
 

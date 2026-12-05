@@ -1,0 +1,25 @@
+meta {
+  name: 04 Tandai Dibaca (alias)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/tutor/notifikasi/{{tutorNotificationId}}/read
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Alias deprecated.
+}

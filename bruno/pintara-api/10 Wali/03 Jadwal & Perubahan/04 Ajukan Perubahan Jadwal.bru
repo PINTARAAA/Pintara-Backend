@@ -1,0 +1,45 @@
+meta {
+  name: 04 Ajukan Perubahan Jadwal
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/wali/pengajuan-jadwal
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "routineId": "{{waliRoutineId}}",
+    "scope": "sekali",
+    "day": "Kamis",
+    "startTime": "17.00",
+    "reason": "Dibuat dari collection Bruno."
+  }
+}
+
+script:pre-request {
+  const d = new Date(); d.setDate(d.getDate() + 10); bru.setVar("futureDate", d.toISOString().slice(0, 10));
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() === 200) bru.setVar("waliNewChangeId", b.id || "");
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Pengajuan dari wali harus dikonfirmasi tutor setelah disetujui pengelola. `409` bila sesi sudah punya pengajuan berjalan.
+}

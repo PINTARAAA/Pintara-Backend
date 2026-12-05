@@ -1,0 +1,31 @@
+meta {
+  name: 09 Tautkan Siswa
+  type: http
+  seq: 9
+}
+
+put {
+  url: {{baseUrl}}/pengelola/akun/{{pengelolaNewAccountId}}/siswa
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "siswaIds": [
+      "s-aisyah",
+      "s-fikri"
+    ]
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409 / 422)", function () {
+    expect([200, 404, 409, 422]).to.include(res.getStatus());
+  });
+}

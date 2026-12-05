@@ -7,6 +7,8 @@ import { CredentialsService } from './credentials.service';
 import { OffersService } from './offers.service';
 import { BillingService } from './billing.service';
 import { HonorService } from './honor.service';
+import { ScheduleService } from './schedule.service';
+import { ScheduleChangeService } from './schedule-change.service';
 
 @Global()
 @Module({
@@ -19,6 +21,8 @@ import { HonorService } from './honor.service';
     OffersService,
     BillingService,
     HonorService,
+    ScheduleService,
+    ScheduleChangeService,
   ],
   exports: [
     AccessService,
@@ -29,6 +33,8 @@ import { HonorService } from './honor.service';
     OffersService,
     BillingService,
     HonorService,
+    ScheduleService,
+    ScheduleChangeService,
   ],
 })
 export class SharedModule {}

@@ -1,0 +1,35 @@
+meta {
+  name: 12 Konteks Wali · Tagihan
+  type: http
+  seq: 12
+}
+
+get {
+  url: {{baseUrl}}/wali/tagihan
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const all = [b.priority, ...(b.others || [])].filter(Boolean);
+  const bill = b.priority || all[0] || {};
+  const remaining = Math.max(0, Number(bill.total || 0) - Number(bill.paid || 0));
+  bru.setVar("waliBillId", bill.id || "");
+  bru.setVar("waliBillRemaining", String(remaining));
+  bru.setVar("waliBillPayAmount", String(Math.min(1000, remaining || 1000)));
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Mengambil tagihan prioritas dan sisa tagihannya.
+}

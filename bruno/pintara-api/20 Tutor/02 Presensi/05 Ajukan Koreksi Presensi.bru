@@ -1,0 +1,35 @@
+meta {
+  name: 05 Ajukan Koreksi Presensi
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/tutor/presensi/{{tutorFilledLessonId}}/koreksi
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "changes": {
+      "topic": "Koreksi topik (Bruno)"
+    },
+    "reason": "Salah ketik topik."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Hanya sebelum final. `409 correction_pending` bila masih ada koreksi menunggu.
+}

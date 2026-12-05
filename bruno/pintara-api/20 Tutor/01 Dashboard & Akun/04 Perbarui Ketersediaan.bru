@@ -1,0 +1,49 @@
+meta {
+  name: 04 Perbarui Ketersediaan
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/tutor/ketersediaan
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "days": [
+      "Senin",
+      "Selasa",
+      "Rabu",
+      "Kamis",
+      "Jumat",
+      "Sabtu"
+    ],
+    "availableFrom": "15.00",
+    "availableUntil": "21.00",
+    "subjects": [
+      "Matematika",
+      "IPA"
+    ],
+    "levels": [
+      "SMP",
+      "SMA"
+    ]
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Semua field opsional. `409 active_schedule` bila jadwal aktif tidak lagi bisa diajar.
+}

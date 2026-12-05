@@ -1,0 +1,33 @@
+meta {
+  name: 06 Tutor Konfirmasi Pengajuan Wali
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/wali/pengajuan-jadwal/cr-0001/konfirmasi
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "approved": true
+  }
+}
+
+tests {
+  test("403 FORBIDDEN", function () {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().error.code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  `cr-0001` diajukan wali, jadi tutor tidak boleh mengonfirmasi.
+}

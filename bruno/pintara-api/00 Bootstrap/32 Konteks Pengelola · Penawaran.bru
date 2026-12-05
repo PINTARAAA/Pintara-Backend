@@ -1,0 +1,34 @@
+meta {
+  name: 32 Konteks Pengelola · Penawaran
+  type: http
+  seq: 32
+}
+
+get {
+  url: {{baseUrl}}/pengelola/penawaran
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("pengelolaOfferId", (b.waiting || [])[0]?.id || (b.history || [])[0]?.id || "pw-0001");
+  bru.setVar("pengelolaUnsentRegistrationId", (b.unsent || [])[0]?.registration?.id || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("memuat unsent/waiting/history", function () {
+    expect(res.getBody().unsent).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil penawaran untuk detail, dan pendaftaran yang belum dikirim penawaran.
+}

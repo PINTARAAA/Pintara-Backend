@@ -1,0 +1,33 @@
+meta {
+  name: 05 Kirim Ulasan
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/wali/presensi/{{waliValidatedLessonId}}/ulasan
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "rating": 5,
+    "comment": "Penjelasan mudah dipahami (Bruno)."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Hanya saat `sudah_divalidasi` dan belum pernah diulas.
+}

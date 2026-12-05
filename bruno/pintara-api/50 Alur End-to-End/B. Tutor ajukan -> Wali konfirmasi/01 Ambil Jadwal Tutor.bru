@@ -1,0 +1,29 @@
+meta {
+  name: 01 Ambil Jadwal Tutor
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/tutor/jadwal
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const sessions = (b.days || []).flatMap((d) => d.sessions || []);
+  const session = sessions.find((x) => x.student?.name === "Aisyah Putri" && x.subject === "IPA") || sessions.find((x) => x.student?.name === "Aisyah Putri");
+  if (!session) throw new Error("Sesi Aisyah Putri tidak ditemukan. Jalankan npm run db:seed lalu ulangi.");
+  bru.setVar("e2eTutorSessionId", session.routineId);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

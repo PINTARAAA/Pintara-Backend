@@ -1,0 +1,32 @@
+meta {
+  name: 36 Konteks Pengelola · Pengajuan Berhenti
+  type: http
+  seq: 36
+}
+
+get {
+  url: {{baseUrl}}/pengelola/pengajuan-berhenti
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("pengelolaStopRequestId", (Array.isArray(b) ? b[0]?.id : "") || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil ID pengajuan berhenti/cuti pertama (boleh kosong).
+}

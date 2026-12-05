@@ -1,0 +1,25 @@
+meta {
+  name: 05 Terima Usulan Jadwal
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/wali/pendaftaran/{{waliRegistrationId}}/usulan-jadwal/terima
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Menerima usulan jadwal alternatif dari pengelola. `404` bila pendaftaran tidak punya usulan; `409 already_processed` bila sudah diputuskan.
+}

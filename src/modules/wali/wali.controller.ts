@@ -11,6 +11,7 @@ import {
 import { AuthUser, CurrentUser, Roles } from '../../common/decorators';
 import { WaliService } from './wali.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
+import { ConfirmChangeDto } from '../shared/schedule-change.dto';
 import { ReceiptService } from './receipt.service';
 import {
   ObjectionDto,
@@ -168,6 +169,17 @@ export class WaliController {
   @Get('pengajuan-jadwal/:id')
   changeRequest(@CurrentUser() user: AuthUser, @Param('id') id: string) {
     return this.wali.changeRequest(user, id);
+  }
+
+  /** Konfirmasi pengajuan perubahan jadwal yang diajukan tutor. */
+  @Post('pengajuan-jadwal/:id/konfirmasi')
+  @HttpCode(200)
+  confirmChange(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: ConfirmChangeDto,
+  ) {
+    return this.wali.confirmChange(user, id, dto);
   }
 
   @Get('presensi')

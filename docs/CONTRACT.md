@@ -62,6 +62,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | wali | `POST /wali/jadwal/:routineId/berhenti` | ✅ | #49 |
 | wali | `POST /wali/pengajuan-jadwal` | ✅ | |
 | wali | `GET /wali/pengajuan-jadwal/${id}` | ✅ | |
+| wali | `POST /wali/pengajuan-jadwal/${id}/konfirmasi` | ✅ | konfirmasi pengajuan tutor |
 | wali | `GET /wali/presensi` | ✅ | |
 | wali | `GET /wali/presensi/${id}` | ✅ | |
 | wali | `POST /wali/presensi/${id}/setujui` | ✅ | |
@@ -92,6 +93,8 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | tutor | `GET /tutor/jadwal` | ✅ | query `?minggu=` |
 | tutor | `GET /tutor/jadwal/${id}` | ✅ | |
 | tutor | `POST /tutor/pengajuan-jadwal` | ✅ | tambahan backend |
+| tutor | `GET /tutor/pengajuan-jadwal/${id}` | ✅ | detail pengajuan milik tutor |
+| tutor | `POST /tutor/pengajuan-jadwal/${id}/konfirmasi` | ✅ | konfirmasi pengajuan wali |
 | tutor | `GET /tutor/penawaran` | ✅ | #41, `{ waiting, history }` |
 | tutor | `GET /tutor/penawaran/${id}` | ✅ | #41 |
 | tutor | `POST /tutor/penawaran/${id}/terima` | ✅ | #41 |
@@ -197,7 +200,7 @@ berubah.
 | `Routine` | `GET /wali/jadwal` → `routines[]` | `{ id, studentId, subject, weekday, startTime, durationMinutes, tutor, location, since, studentName, nextSession, pendingRequest }` |
 | `RoutineDetail` | `GET /wali/jadwal/:id` | bentuk `Routine` |
 | `WaliSchedule` | `GET /wali/jadwal` | `{ students, activeStudentId, pendingRequests, week, routines, unreadNotifications }` |
-| `ChangeRequest` | `POST/GET /wali/pengajuan-jadwal…` | `{ id, routineId, studentId, subject, tutor, durationMinutes, from, to, scope, effectiveDate, reason, status, submittedAt }` |
+| `ChangeRequest` | `POST/GET /wali/pengajuan-jadwal…` | `{ id, routineId, studentId, subject, tutor, durationMinutes, from, to, scope, effectiveDate, reason, initiatedByRole, confirmations: { wali, tutor }, status, submittedAt, reviewedAt?, decisionNote? }` |
 | `AttendanceSession` | `GET /wali/presensi`, `/wali/presensi/:id` | `{ id, studentId, studentName, subject, start, end, tutor, tutorAttendance, studentAttendance, topic, notes, attachments, status, … }` |
 | `AttendanceOverview` | `GET /wali/presensi` | `{ pending, history, multipleStudents, unreadNotifications }` |
 | `LessonHistory` | `GET /wali/riwayat-les` | `{ students, studentId, months, month, sessions, summary }` |
@@ -283,7 +286,8 @@ Turunan status wali:
 | `IssueBillsResult` | `POST /pengelola/tagihan/terbitkan` | `{ month, created, skipped, generatedAt }` (#42) |
 
 `OfferStatus`: `menunggu_konfirmasi` | `diterima` | `ditolak`.
-`ChangeRequestStatus`: `ditinjau_pengelola` | `konfirmasi_tutor` | `disetujui` | `ditolak`.
+`ChangeRequestStatus`: `ditinjau_pengelola` | `konfirmasi_tutor` | `konfirmasi_wali` | `disetujui` | `ditolak`.
+Pengaju otomatis dianggap setuju; hanya pihak lawan yang mengonfirmasi (wali → tutor, tutor → wali).
 `RegistrationStatus`: `menunggu_verifikasi` | `terverifikasi` | `ditolak`.
 
 ### Pengelola · Data Master, Akun, Rekap, Laporan & Notifikasi
@@ -339,7 +343,7 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
 4. **Notifikasi.** Backend menyimpan `kind` sebagai string sehingga dapat
    memuat seluruh nilai yang dipakai tiap layar: wali (`validasi`, `tagihan`,
    `pembayaran`, `les`, `jadwal`), tutor (`presensi`, `keberatan`, `pengingat`,
-   `rekap`, `honor`, `penawaran`), dan pengelola (`pendaftaran`,
+   `rekap`, `honor`, `penawaran`, `jadwal`), dan pengelola (`pendaftaran`,
    `perubahan-jadwal`, `notifikasi-gagal`, `keberatan`, `penawaran`,
    `pembayaran`, plus ringkasan harian #53 `tagihan`, `presensi`, `ulasan`,
    `les`, `honor`, `konsultasi`). Frontend memakai ikon lonceng untuk `kind`

@@ -1,0 +1,32 @@
+meta {
+  name: 03 Login dengan Email
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "identifier": "budi.santoso@gmail.com",
+    "password": "pintara123"
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  `identifier` menerima username maupun email.
+}

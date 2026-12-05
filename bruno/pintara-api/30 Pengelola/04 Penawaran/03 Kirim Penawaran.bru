@@ -1,0 +1,38 @@
+meta {
+  name: 03 Kirim Penawaran
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/pengelola/penawaran
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "registrationId": "{{pengelolaMatchRegistrationId}}",
+    "message": "Silakan konfirmasi (Bruno)."
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() === 200) bru.setVar("pengelolaNewOfferId", b.id || "");
+}
+
+tests {
+  test("status sesuai (200 / 409 / 422)", function () {
+    expect([200, 409, 422]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  `409 no_match` bila tutor belum dipilih, `409 already_sent` bila penawaran sudah ada.
+}

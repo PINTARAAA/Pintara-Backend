@@ -1,0 +1,36 @@
+meta {
+  name: 05 Bayar Honor (multipart)
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/pengelola/honor/{{pengelolaHonorMonth}}/{{pengelolaHonorTutorId}}/bayar
+  body: multipartForm
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+body:multipart-form {
+  method: transfer
+  paidAt: 2026-12-05
+  amount: {{pengelolaHonorRemaining}}
+  proof: @file(./fixtures/sample.pdf)
+}
+
+script:pre-request {
+  bru.setVar("pengelolaHonorRemaining", "1000");
+}
+
+tests {
+  test("status sesuai (200 / 400 / 404)", function () {
+    expect([200, 400, 404]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  `amount` adalah total kumulatif yang sudah dibayar. Nilai 1000 hanya contoh; sesuaikan dengan sisa honor. `404` bila bulan itu belum punya rincian honor.
+}

@@ -1,0 +1,26 @@
+meta {
+  name: 02 Kandidat Tutor
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/pengelola/pencocokan/{{pengelolaMatchRegistrationId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["registration", "candidates"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}

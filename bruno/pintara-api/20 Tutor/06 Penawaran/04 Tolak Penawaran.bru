@@ -1,0 +1,33 @@
+meta {
+  name: 04 Tolak Penawaran
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/tutor/penawaran/{{tutorOfferId}}/tolak
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "reason": "jadwal_bentrok",
+    "note": "Bentrok dengan jadwal lain."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409 / 422)", function () {
+    expect([200, 404, 409, 422]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  `reason`: `jadwal_bentrok` | `lokasi_jauh` | `tidak_menguasai` | `lainnya`.
+}

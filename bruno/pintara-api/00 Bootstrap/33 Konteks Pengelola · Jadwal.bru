@@ -1,0 +1,36 @@
+meta {
+  name: 33 Konteks Pengelola · Jadwal
+  type: http
+  seq: 33
+}
+
+get {
+  url: {{baseUrl}}/pengelola/jadwal
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const active = (b.active || [])[0] || {};
+  bru.setVar("pengelolaPairId", active.id || "pr-aisyah");
+  bru.setVar("pengelolaDraftOfferId", (b.toSchedule || [])[0]?.id || active.offerId || "pw-0001");
+  bru.setVar("pengelolaChangeRequestId", (b.requests || [])[0]?.id || "cr-0001");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("memuat active", function () {
+    expect(res.getBody().active).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil pair aktif, offer draf, dan pengajuan perubahan berjalan.
+}

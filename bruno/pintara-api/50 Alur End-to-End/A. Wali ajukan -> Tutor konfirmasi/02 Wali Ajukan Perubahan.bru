@@ -1,0 +1,42 @@
+meta {
+  name: 02 Wali Ajukan Perubahan
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/wali/pengajuan-jadwal
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "routineId": "{{e2eWaliRoutineId}}",
+    "scope": "sekali",
+    "day": "Minggu",
+    "startTime": "08.00",
+    "reason": "Tes alur konfirmasi dari Bruno."
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() !== 200) throw new Error("Gagal mengajukan perubahan: " + JSON.stringify(b));
+  bru.setVar("e2eWaliRequestId", b.id);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("masuk ke pengelola", function () {
+    expect(res.getBody().status).to.equal("ditinjau_pengelola");
+    expect(res.getBody().initiatedByRole).to.equal("wali");
+  });
+}

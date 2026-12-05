@@ -519,6 +519,7 @@ Beranda wali):
 | POST | `/wali/jadwal/:routineId/berhenti` | Ajukan berhenti/cuti les (#49) |
 | POST | `/wali/pengajuan-jadwal` | Ajukan perubahan jadwal |
 | GET | `/wali/pengajuan-jadwal/:id` | Detail pengajuan |
+| POST | `/wali/pengajuan-jadwal/:id/konfirmasi` | Konfirmasi pengajuan dari tutor |
 
 `POST /wali/jadwal/:routineId/berhenti` — `routineId` menerima ID sesi rutin
 (`PairSession`) atau ID pasangan. Body:
@@ -634,10 +635,28 @@ sama dengan objek pada `GET /wali/jadwal`.
   "scope": "sekali",
   "effectiveDate": "2026-12-03T05:19:27.876Z",
   "reason": "Ada acara keluarga pada hari Rabu.",
+  "initiatedByRole": "wali",
+  "confirmations": {
+    "wali": "2026-11-25T05:19:27.876Z",
+    "tutor": null
+  },
   "status": "ditinjau_pengelola",
   "submittedAt": "2026-11-25T05:19:27.876Z"
 }
 ```
+
+`POST /wali/pengajuan-jadwal/:id/konfirmasi` — dipakai wali untuk menjawab
+pengajuan yang diajukan tutor:
+
+```json
+{ "approved": true, "note": "Sudah cocok." }
+```
+
+Hanya valid saat status `konfirmasi_wali`. `approved: true` menerapkan jadwal
+baru dan mengubah status menjadi `disetujui`; `approved: false` mengubah status
+menjadi `ditolak`. Konfirmasi ganda atau status yang tidak sesuai menghasilkan
+`409 already_processed`, sedangkan bentrok jadwal menghasilkan
+`409 schedule_conflict`.
 
 ### 3.5 Presensi
 
@@ -1229,6 +1248,8 @@ depan yang masih kosong tidak ikut muncul.
 | GET | `/tutor/jadwal?minggu=0` | Jadwal 4 minggu (0 = minggu ini) |
 | GET | `/tutor/jadwal/:id` | Detail sesi |
 | POST | `/tutor/pengajuan-jadwal` | Ajukan perubahan jadwal |
+| GET | `/tutor/pengajuan-jadwal/:id` | Detail pengajuan milik tutor |
+| POST | `/tutor/pengajuan-jadwal/:id/konfirmasi` | Konfirmasi pengajuan dari wali |
 
 `GET /tutor/jadwal`:
 
@@ -1289,6 +1310,23 @@ dengan item di `GET /tutor/jadwal` (temuan #23).
 didukung). `effectiveDate` dihitung dari sesi asal berikutnya, bukan hari
 tujuan, dan pengajuan ganda untuk sesi yang sama ditolak `409
 already_processed` dengan `details.requestId` (temuan #25).
+
+`GET /tutor/pengajuan-jadwal/:id` mengembalikan bentuk `ChangeRequest` milik
+tutor, termasuk `initiatedByRole`, `confirmations`, `reviewedAt`, dan
+`decisionNote` bila ada.
+
+`POST /tutor/pengajuan-jadwal/:id/konfirmasi` — dipakai tutor untuk menjawab
+pengajuan yang diajukan wali:
+
+```json
+{ "approved": true, "note": "Jadwal baru tidak bentrok." }
+```
+
+Hanya valid saat status `konfirmasi_tutor`. `approved: true` menerapkan jadwal
+baru dan mengubah status menjadi `disetujui`; `approved: false` mengubah status
+menjadi `ditolak`. Konfirmasi ganda atau status yang tidak sesuai menghasilkan
+`409 already_processed`, sedangkan bentrok jadwal menghasilkan
+`409 schedule_conflict`.
 
 ### 4.6 Penawaran (tutor)
 
@@ -1901,6 +1939,11 @@ Catatan: `draft` bebas berisi `pairId`/`offerId` (dan metadata lain dari draf);
     "scope": "sekali",
     "effectiveDate": "2026-12-03T05:19:27.876Z",
     "reason": "Ada acara keluarga pada hari Rabu.",
+    "initiatedByRole": "wali",
+    "confirmations": {
+      "wali": "2026-11-25T05:19:27.876Z",
+      "tutor": null
+    },
     "status": "ditinjau_pengelola",
     "submittedAt": "2026-11-25T05:19:27.876Z",
     "studentName": "Aisyah Putri",
@@ -1940,10 +1983,15 @@ Catatan: `draft` bebas berisi `pairId`/`offerId` (dan metadata lain dari draf);
 { "approved": true }
 ```
 
-- `approved: true` menerapkan perubahan (memindahkan sesi atau mengubah jadwal
-  rutin bila `scope = seterusnya`), lalu memberi notifikasi ke tutor.
-- `approved: false` menolak pengajuan dan memberi notifikasi ke wali.
-- Bila jadwal baru bentrok, approval ditolak `409 schedule_conflict`.
+- `approved: true` **belum** menerapkan perubahan. Pengajuan berpindah ke
+  `konfirmasi_tutor` bila diajukan wali, atau `konfirmasi_wali` bila diajukan
+  tutor, lalu pihak lawan menerima notifikasi untuk mengonfirmasi.
+- Konfirmasi pihak lawan lewat `POST /wali/pengajuan-jadwal/:id/konfirmasi` atau
+  `POST /tutor/pengajuan-jadwal/:id/konfirmasi` yang menerapkan perubahan dan
+  mengubah status menjadi `disetujui`, atau menolaknya menjadi `ditolak`.
+- `approved: false` menolak pengajuan dan memberi notifikasi ke pengaju.
+- Bila jadwal baru bentrok, approval maupun konfirmasi ditolak
+  `409 schedule_conflict`.
 
 ### 5.7 Presensi
 
@@ -3008,7 +3056,8 @@ Klien wajib menyambung ulang saat koneksi terputus (lihat `retry` standar SSE).
 | Status koreksi presensi (#46) | `menunggu`, `disetujui`, `ditolak` |
 | Status pengajuan berhenti/cuti (#49) | `menunggu`, `disetujui`, `ditolak` |
 | Jenis pengajuan berhenti (#49) | `berhenti`, `cuti` |
-| Status perubahan jadwal | `ditinjau_pengelola`, `konfirmasi_tutor`, `disetujui`, `ditolak` |
+| Status perubahan jadwal | `ditinjau_pengelola`, `konfirmasi_tutor`, `konfirmasi_wali`, `disetujui`, `ditolak` |
+| Pengaju perubahan jadwal | `wali`, `tutor` |
 | Status pembayaran | `berhasil`, `kedaluwarsa`, `gagal` |
 | Sumber pembayaran (#54) | `aplikasi`, `pengelola` |
 | Status tagihan (turunan) | `belum_bayar`, `sebagian`, `lunas` |

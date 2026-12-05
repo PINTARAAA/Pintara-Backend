@@ -1,0 +1,21 @@
+meta {
+  name: 03 Detail Sesi
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/tutor/presensi/{{tutorFillLessonId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+}

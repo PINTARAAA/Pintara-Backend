@@ -1,0 +1,23 @@
+meta {
+  name: 07 Daftar Siswa
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/pengelola/siswa
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}

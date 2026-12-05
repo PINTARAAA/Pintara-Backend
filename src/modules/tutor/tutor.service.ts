@@ -5,6 +5,8 @@ import { NotificationsService } from '../shared/notifications.service';
 import { OffersService, DeclineInput } from '../shared/offers.service';
 import { HonorService } from '../shared/honor.service';
 import { SettingsService } from '../shared/settings.service';
+import { ScheduleChangeService } from '../shared/schedule-change.service';
+import type { ConfirmChangeDto } from '../shared/schedule-change.dto';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import {
   serializeChangeRequest,
@@ -42,6 +44,7 @@ export class TutorService {
     private readonly storage: StorageService,
     private readonly offers: OffersService,
     private readonly honor: HonorService,
+    private readonly scheduleChanges: ScheduleChangeService,
   ) {}
 
   private lessonInclude = {
@@ -141,6 +144,24 @@ export class TutorService {
     // Temuan #41: penawaran yang belum dijawab tampil di Beranda tutor.
     const offerTask = await this.offers.dashboardTask(tutor.id);
     if (offerTask) tasks.push(offerTask);
+
+    // Perubahan jadwal dari wali menunggu konfirmasi tutor.
+    const pendingChange = await this.prisma.scheduleChangeRequest.findFirst({
+      where: { tutorId: tutor.id, status: 'konfirmasi_tutor' },
+      include: { student: true },
+      orderBy: { reviewedAt: 'asc' },
+    });
+    if (pendingChange) {
+      tasks.push({
+        id: 'konfirmasi-jadwal',
+        icon: 'calendar',
+        title: 'Konfirmasi perubahan jadwal',
+        description: `${pendingChange.student.name} · ${dayName(pendingChange.toWeekday)} ${pendingChange.toStartTime}`,
+        actionLabel: 'Tinjau',
+        urgent: true,
+        to: '/tutor/jadwal',
+      });
+    }
 
     const student = next?.pair.student;
     return {
@@ -685,7 +706,9 @@ export class TutorService {
           tutorId: tutor.id,
           pairId: pair.id,
           routineId: routine.id,
-          status: 'ditinjau_pengelola',
+          status: {
+            in: ['ditinjau_pengelola', 'konfirmasi_tutor', 'konfirmasi_wali'],
+          },
         },
       });
       if (open) {
@@ -717,6 +740,8 @@ export class TutorService {
         // Temuan #25: berlaku mulai sesi asal berikutnya, bukan hari tujuan.
         effectiveDate: nextSessionDate(fromWeekday, fromStartTime),
         reason: dto.reason.trim(),
+        initiatedByRole: 'tutor',
+        tutorConfirmedAt: new Date(),
       },
       include: {
         tutor: { include: { user: true } },
@@ -730,6 +755,24 @@ export class TutorService {
       to: `/pengelola/les/jadwal/pengajuan/${request.id}`,
     });
     return serializeChangeRequest(request);
+  }
+
+  async changeRequest(userId: string, id: string) {
+    const tutor = await this.access.tutorProfile(userId);
+    const request = await this.prisma.scheduleChangeRequest.findFirst({
+      where: { id, tutorId: tutor.id },
+      include: {
+        tutor: { include: { user: true } },
+        student: { include: { parent: true } },
+        pair: { include: { sessions: true } },
+      },
+    });
+    if (!request) throw ApiException.notFound('Pengajuan tidak ditemukan');
+    return serializeChangeRequest(request);
+  }
+
+  async confirmChange(userId: string, id: string, dto: ConfirmChangeDto) {
+    return this.scheduleChanges.confirm('tutor', userId, id, dto);
   }
 
   // =====================================================================

@@ -1,0 +1,25 @@
+meta {
+  name: 03 Lepas Tutor
+  type: http
+  seq: 3
+}
+
+delete {
+  url: {{baseUrl}}/pengelola/pencocokan/{{pengelolaMatchRegistrationId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  `409 no_match` bila belum ada tutor terpilih; `409 already_sent` bila penawaran sudah dikirim.
+}
