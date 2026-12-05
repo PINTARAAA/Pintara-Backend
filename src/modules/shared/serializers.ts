@@ -395,8 +395,15 @@ export function serializeChangeRequest(request: any) {
     scope: request.scope,
     effectiveDate: request.effectiveDate,
     reason: request.reason,
+    initiatedByRole: request.initiatedByRole ?? 'wali',
+    confirmations: {
+      wali: request.waliConfirmedAt ?? null,
+      tutor: request.tutorConfirmedAt ?? null,
+    },
     status: request.status,
     submittedAt: request.submittedAt,
+    ...(request.reviewedAt ? { reviewedAt: request.reviewedAt } : {}),
+    ...(request.decisionNote ? { decisionNote: request.decisionNote } : {}),
   };
 }
 
