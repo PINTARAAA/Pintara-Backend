@@ -1,0 +1,28 @@
+meta {
+  name: 05 Ubah Status Tutor
+  type: http
+  seq: 5
+}
+
+patch {
+  url: {{baseUrl}}/pengelola/tutor/{{pengelolaTutorId}}/status
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "status": "aktif"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}

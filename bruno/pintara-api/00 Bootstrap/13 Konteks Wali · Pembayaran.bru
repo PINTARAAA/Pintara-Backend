@@ -1,0 +1,30 @@
+meta {
+  name: 13 Konteks Wali · Pembayaran
+  type: http
+  seq: 13
+}
+
+get {
+  url: {{baseUrl}}/wali/pembayaran
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("waliTrxId", (Array.isArray(b) ? b[0]?.id : b.payments?.[0]?.id) || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Mengambil ID transaksi pertama untuk detail dan kuitansi.
+}

@@ -1,0 +1,45 @@
+meta {
+  name: 01 Siapkan Pengajuan (wali)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/wali/jadwal/ps-pr-fikri-bahasa-inggris/berhenti
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "type": "cuti",
+    "effectiveFrom": "{{futureDate}}",
+    "until": "{{futureDate2}}",
+    "reason": "Keperluan keluarga (Bruno)."
+  }
+}
+
+script:pre-request {
+  const d = new Date(); d.setDate(d.getDate() + 20); const f = (x) => x.toISOString().slice(0, 10);
+  bru.setVar("futureDate", f(d)); d.setDate(d.getDate() + 7); bru.setVar("futureDate2", f(d));
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() === 200) bru.setVar("pengelolaStopRequestId", b.id || "");
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Menyiapkan data agar keputusan pengelola bisa diuji. Memakai pasangan Fikri.
+}

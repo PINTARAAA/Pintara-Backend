@@ -1,0 +1,36 @@
+meta {
+  name: 06 Ubah Akun Baru
+  type: http
+  seq: 6
+}
+
+put {
+  url: {{baseUrl}}/pengelola/akun/{{pengelolaNewAccountId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "role": "wali",
+    "name": "Wali Bruno {{uniqueSuffix}}",
+    "email": "{{uniqueEmail}}",
+    "username": "{{uniqueUsername}}",
+    "phone": "0812-0000-0001",
+    "studentIds": [
+      "s-aisyah",
+      "s-fikri"
+    ]
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409 / 422)", function () {
+    expect([200, 404, 409, 422]).to.include(res.getStatus());
+  });
+}

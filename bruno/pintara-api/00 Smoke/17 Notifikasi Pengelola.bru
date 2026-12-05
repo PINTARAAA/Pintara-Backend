@@ -1,0 +1,26 @@
+meta {
+  name: 17 Notifikasi Pengelola
+  type: http
+  seq: 17
+}
+
+get {
+  url: {{baseUrl}}/pengelola/notifikasi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["unread", "read"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}

@@ -1,0 +1,41 @@
+meta {
+  name: 07 Siapkan Pengajuan Tutor
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/tutor/pengajuan-jadwal
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "sessionId": "ps-pr-aisyah-ipa",
+    "scope": "sekali",
+    "day": "Sabtu",
+    "startTime": "12.00",
+    "reason": "Uji negatif konfirmasi (Bruno)."
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("negTutorRequestId", b.id);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Butuh seed baru agar sesi IPA belum punya pengajuan berjalan.
+}

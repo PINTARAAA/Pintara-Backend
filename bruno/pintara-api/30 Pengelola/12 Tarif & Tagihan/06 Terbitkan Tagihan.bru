@@ -1,0 +1,32 @@
+meta {
+  name: 06 Terbitkan Tagihan
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/pengelola/tagihan/terbitkan
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "month": "{{futureMonth}}"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Idempoten per siswa + periode; `409 already_generated` bila tidak ada tagihan baru.
+}

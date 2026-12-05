@@ -1,0 +1,27 @@
+meta {
+  name: 04 Daftar Koreksi
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/pengelola/koreksi-presensi
+  body: none
+  auth: none
+}
+
+params:query {
+  status: menunggu
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}

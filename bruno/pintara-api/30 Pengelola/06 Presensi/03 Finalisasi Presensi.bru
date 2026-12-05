@@ -1,0 +1,32 @@
+meta {
+  name: 03 Finalisasi Presensi
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/pengelola/presensi/final
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "bulan": "{{pengelolaMonth}}"
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Memfinalisasi presensi tervalidasi yang belum final pada bulan itu.
+}

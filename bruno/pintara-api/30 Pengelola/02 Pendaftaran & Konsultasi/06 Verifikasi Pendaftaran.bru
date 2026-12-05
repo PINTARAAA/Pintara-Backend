@@ -1,0 +1,25 @@
+meta {
+  name: 06 Verifikasi Pendaftaran
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/pengelola/pendaftaran/{{pengelolaRegistrationId}}/verifikasi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Membuat akun siswa dan menautkannya ke wali.
+}

@@ -1,0 +1,22 @@
+meta {
+  name: 02 ID Tidak Ada
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/wali/jadwal/tidak-ada
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("404 NOT_FOUND", function () {
+    expect(res.getStatus()).to.equal(404);
+    expect(res.getBody().error.code).to.equal("NOT_FOUND");
+  });
+}

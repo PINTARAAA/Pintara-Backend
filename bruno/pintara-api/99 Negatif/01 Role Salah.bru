@@ -1,0 +1,22 @@
+meta {
+  name: 01 Role Salah
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/pengelola/dashboard
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("403 FORBIDDEN", function () {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().error.code).to.equal("FORBIDDEN");
+  });
+}

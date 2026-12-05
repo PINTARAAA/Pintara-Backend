@@ -1,0 +1,29 @@
+meta {
+  name: 11 Konfirmasi Ganda
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/wali/pengajuan-jadwal/{{negTutorRequestId}}/konfirmasi
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "approved": true
+  }
+}
+
+tests {
+  test("409 already_processed", function () {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().error.code).to.equal("already_processed");
+  });
+}

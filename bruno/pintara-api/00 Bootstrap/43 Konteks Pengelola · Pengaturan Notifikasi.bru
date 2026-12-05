@@ -1,0 +1,32 @@
+meta {
+  name: 43 Konteks Pengelola · Pengaturan Notifikasi
+  type: http
+  seq: 43
+}
+
+get {
+  url: {{baseUrl}}/pengelola/pengaturan-notifikasi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("pengelolaSettingId", (Array.isArray(b) ? b[0]?.id : "") || "pengingat-jadwal");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil ID pengaturan notifikasi pertama.
+}

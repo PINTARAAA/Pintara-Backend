@@ -1,0 +1,25 @@
+meta {
+  name: 03 Detail Pengajuan Berhenti
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/pengelola/pengajuan-berhenti/{{pengelolaStopRequestId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  `200` bila request 01 berhasil membuat pengajuan.
+}

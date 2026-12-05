@@ -1,0 +1,32 @@
+meta {
+  name: 03 Hitung Honor
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/pengelola/honor/hitung
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "bulan": "{{pengelolaHonorMonth}}"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 400 / 404 / 409)", function () {
+    expect([200, 400, 404, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Menghitung ulang honor dari presensi final. `409 honor_locked` bila ada tutor yang sudah dikonfirmasi/dibayar pada bulan itu.
+}

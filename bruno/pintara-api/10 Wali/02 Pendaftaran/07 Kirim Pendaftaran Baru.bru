@@ -1,0 +1,48 @@
+meta {
+  name: 07 Kirim Pendaftaran Baru
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/wali/pendaftaran
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "parentName": "Sari Wulandari",
+    "parentPhone": "0812-3456-7890",
+    "studentName": "Aisyah Putri",
+    "grade": "8",
+    "school": "SMP Negeri 1 Bangkalan",
+    "address": "Jl. Trunojoyo No. 12, Bangkalan",
+    "subjects": [
+      "Matematika",
+      "IPA"
+    ],
+    "frequency": "2",
+    "notes": "Dibuat dari collection Bruno",
+    "days": [
+      "Rabu",
+      "Jumat"
+    ],
+    "startTime": "16.00"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Membuat pendaftaran baru. Bila wali masih punya pendaftaran aktif, server membalas `409 already_registered`.
+}

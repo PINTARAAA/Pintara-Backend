@@ -1,0 +1,25 @@
+meta {
+  name: 07 Kuitansi PDF
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/wali/pembayaran/{{waliTrxId}}/kuitansi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Membuat berkas PDF lalu mengembalikan `{ name, size, url }`.
+}

@@ -1,0 +1,44 @@
+meta {
+  name: 11 Konteks Wali · Presensi
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/wali/presensi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const pending = b.pending || [];
+  const history = b.history || [];
+  const validated = history.filter((x) => x.status === "sudah_divalidasi");
+  const reviewable = validated.find((x) => !x.review) || validated[0] || pending[0];
+  const objected = history.find((x) => x.status === "keberatan");
+  bru.setVar("waliPendingLessonId", pending[0]?.id || "");
+  bru.setVar("waliPendingLesson2Id", pending[1]?.id || pending[0]?.id || "");
+  bru.setVar("waliValidatedLessonId", reviewable?.id || "");
+  bru.setVar("waliObjectionLessonId", objected?.id || pending[0]?.id || "");
+  const now = new Date();
+  bru.setVar("waliMonth", now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0"));
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("memuat pending & history", function () {
+    expect(res.getBody().pending).to.be.an("array");
+    expect(res.getBody().history).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil sesi presensi menunggu validasi, sesi tervalidasi, dan sesi yang sedang keberatan.
+}

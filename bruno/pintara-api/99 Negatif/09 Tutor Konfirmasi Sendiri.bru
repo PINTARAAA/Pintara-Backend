@@ -1,0 +1,33 @@
+meta {
+  name: 09 Tutor Konfirmasi Sendiri
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/tutor/pengajuan-jadwal/{{negTutorRequestId}}/konfirmasi
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "approved": true
+  }
+}
+
+tests {
+  test("403 FORBIDDEN", function () {
+    expect(res.getStatus()).to.equal(403);
+    expect(res.getBody().error.code).to.equal("FORBIDDEN");
+  });
+}
+
+docs {
+  Tutor tidak boleh mengonfirmasi pengajuannya sendiri; konfirmasi milik wali.
+}

@@ -1,0 +1,31 @@
+meta {
+  name: 08 Setujui untuk Uji Negatif
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/pengelola/pengajuan-jadwal/{{negTutorRequestId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "approved": true
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("menunggu wali", function () {
+    expect(res.getBody().status).to.equal("konfirmasi_wali");
+  });
+}

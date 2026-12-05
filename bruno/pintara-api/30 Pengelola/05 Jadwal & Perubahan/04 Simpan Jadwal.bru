@@ -1,0 +1,53 @@
+meta {
+  name: 04 Simpan Jadwal
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/pengelola/jadwal
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "draft": {
+      "offerId": "{{pengelolaNewOfferId}}"
+    },
+    "sessions": [
+      {
+        "subject": "Bahasa Inggris",
+        "day": "Selasa",
+        "start": "15.00",
+        "end": "16.30"
+      },
+      {
+        "subject": "Bahasa Inggris",
+        "day": "Jumat",
+        "start": "15.00",
+        "end": "16.30"
+      }
+    ],
+    "effectiveFrom": "{{futureDate}}"
+  }
+}
+
+script:pre-request {
+  const d = new Date(); d.setDate(d.getDate() + 14); bru.setVar("futureDate", d.toISOString().slice(0, 10));
+}
+
+tests {
+  test("status sesuai (200 / 400 / 404 / 409 / 422)", function () {
+    expect([200, 400, 404, 409, 422]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Membuat PairSession dan mematerialisasi sesi. Bentrok tutor/siswa → `409 schedule_conflict`.
+}
