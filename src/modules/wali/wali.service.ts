@@ -4,6 +4,8 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AccessService } from '../shared/access.service';
 import { NotificationsService } from '../shared/notifications.service';
 import { SettingsService } from '../shared/settings.service';
+import { ScheduleChangeService } from '../shared/schedule-change.service';
+import type { ConfirmChangeDto } from '../shared/schedule-change.dto';
 import {
   serializeAttendanceSession,
   serializeBill,
@@ -46,6 +48,7 @@ export class WaliService {
     private readonly access: AccessService,
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
+    private readonly scheduleChanges: ScheduleChangeService,
   ) {}
 
   private lessonInclude = {
@@ -759,7 +762,9 @@ export class WaliService {
       this.prisma.scheduleChangeRequest.findMany({
         where: {
           studentId: student.id,
-          status: { in: ['ditinjau_pengelola', 'konfirmasi_tutor'] },
+          status: {
+            in: ['ditinjau_pengelola', 'konfirmasi_tutor', 'konfirmasi_wali'],
+          },
         },
         include: { tutor: { include: { user: true } }, student: { include: { parent: true } } },
         orderBy: { submittedAt: 'desc' },
@@ -830,7 +835,15 @@ export class WaliService {
             tutor: { include: { user: true } },
             sessions: true,
             changeRequests: {
-              where: { status: { in: ['ditinjau_pengelola', 'konfirmasi_tutor'] } },
+              where: {
+                status: {
+                  in: [
+                    'ditinjau_pengelola',
+                    'konfirmasi_tutor',
+                    'konfirmasi_wali',
+                  ],
+                },
+              },
               // Temuan #24: tanpa include ini `pendingRequest.tutor` kosong.
               include: { tutor: { include: { user: true } } },
               orderBy: { submittedAt: 'desc' },
@@ -898,7 +911,9 @@ export class WaliService {
     const open = await this.prisma.scheduleChangeRequest.findFirst({
       where: {
         routineId: pairSession.id,
-        status: { in: ['ditinjau_pengelola', 'konfirmasi_tutor'] },
+        status: {
+          in: ['ditinjau_pengelola', 'konfirmasi_tutor', 'konfirmasi_wali'],
+        },
       },
     });
     if (open) {
@@ -927,6 +942,8 @@ export class WaliService {
         scope: dto.scope,
         effectiveDate: dto.scope === 'sekali' ? next : addDays(next, 7),
         reason: dto.reason.trim(),
+        initiatedByRole: 'wali',
+        waliConfirmedAt: new Date(),
       },
       include: {
         tutor: { include: { user: true } },
@@ -959,6 +976,10 @@ export class WaliService {
       throw ApiException.forbidden('Anda tidak memiliki akses ke pengajuan ini');
     }
     return serializeChangeRequest(request);
+  }
+
+  async confirmChange(user: any, id: string, dto: ConfirmChangeDto) {
+    return this.scheduleChanges.confirm('wali', user.id, id, dto);
   }
 
   async attendance(userId: string, studentId?: string) {
