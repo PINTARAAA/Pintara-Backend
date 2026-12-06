@@ -7,8 +7,9 @@ bentuk request, dan bentuk respons.
 - **Base URL:** `http://localhost:4000` — **tanpa prefix** `/api/v1`.
 - **Format:** JSON (kecuali unggah berkas yang memakai `multipart/form-data`).
 - **Autentikasi:** JWT Bearer. Semua endpoint selain `POST /auth/login`,
-  `POST /auth/lupa-password`, `POST /publik/konsultasi`, dan `GET /health`
-  memerlukan header:
+  `POST /auth/lupa-password`, `POST /publik/konsultasi`,
+  `POST /publik/pembayaran/midtrans`, `POST /publik/pembayaran/mock`, dan
+  `GET /health` memerlukan header:
 
   ```
   Authorization: Bearer <token>
@@ -60,6 +61,8 @@ bentuk request, dan bentuk respons.
 | `409` | Konflik state/duplikat/bentrok (`schedule_conflict`, `already_registered`, …) |
 | `422` | Validasi DTO gagal (`VALIDATION_ERROR`, berisi `details`) |
 | `429` | Rate limit terlampaui (`THROTTLE`) |
+| `502` | Gateway pembayaran menolak/tidak merespons (`PAYMENT_GATEWAY_ERROR`) |
+| `503` | Midtrans belum dikonfigurasi (`PAYMENT_NOT_CONFIGURED`) |
 | `500` | Kesalahan server (`INTERNAL_ERROR`) |
 
 Kode domain yang sering muncul: `invalid_credentials`, `account_inactive`,
@@ -98,6 +101,10 @@ Kode `snake_case` dipakai frontend untuk mengenali penyebab konflik; bentuk
 | `not_paid` | kosong | Honor bulan itu belum dibayarkan sehingga belum bisa dikonfirmasi (#50). |
 | `already_generated` | `{ month, skipped }` | Tagihan periode itu sudah pernah diterbitkan (#42). |
 | `resend_failed` | `{ reason, permanent? }` | Kirim ulang notifikasi gagal (#39). |
+| `payment_pending` | `{ payment }` | Masih ada transaksi gateway `menunggu` untuk tagihan itu dengan nominal berbeda. Selesaikan atau tunggu kedaluwarsa. |
+| `payment_conflict` | kosong | Tagihan berubah saat pembayaran diproses; muat ulang lalu coba lagi. |
+| `PAYMENT_NOT_CONFIGURED` | kosong | `PAYMENT_PROVIDER=midtrans` tetapi `MIDTRANS_SERVER_KEY` belum diisi (HTTP `503`). |
+| `PAYMENT_GATEWAY_ERROR` | kosong | Charge ke Midtrans gagal (HTTP `502`). Tagihan tidak berubah. |
 | `THROTTLE` | kosong | Lebih dari 20 percobaan login per 15 menit. Hanya berlaku pada `POST /auth/login`. |
 
 **Tanggal** dikirim sebagai ISO-8601 UTC; frontend menampilkannya dalam zona
@@ -790,6 +797,20 @@ sehingga kartu riwayat tidak tampil kosong.
 | GET | `/wali/pembayaran` | Riwayat transaksi |
 | GET | `/wali/pembayaran/:trxId` | Hasil transaksi (id atau externalId) |
 | GET | `/wali/pembayaran/:trxId/kuitansi` | Unduh kuitansi PDF (#54, opsional) |
+| POST | `/publik/pembayaran/midtrans` | Webhook Midtrans (publik, signature wajib) |
+| POST | `/publik/pembayaran/mock` | Webhook mock; hanya aktif bila `PAYMENT_PROVIDER=mock` |
+
+**Dua mode gateway.** `PAYMENT_PROVIDER` menentukan perilaku
+`POST /wali/tagihan/:id/bayar`:
+
+| Mode | Perilaku |
+| --- | --- |
+| `mock` (default lokal/CI) | Charge langsung selesai. Tanpa `simulateFailure` transaksi `berhasil` dan `bill.paid` langsung bertambah; `simulateFailure: true` menghasilkan `kedaluwarsa`. `simulatePending: true` menahan transaksi di `menunggu` agar webhook bisa diuji. |
+| `midtrans` | Charge Snap dibuat dengan status `menunggu`. `bill.paid` **tidak berubah** sampai webhook `settlement`/`capture` masuk. Frontend membuka `paymentUrl` atau memakai `token` Snap, lalu mem-poll `GET /wali/pembayaran/:trxId`. |
+
+Satu tagihan hanya boleh punya satu transaksi gateway `menunggu`. Permintaan
+bayar berulang dengan nominal sama mengembalikan transaksi yang masih aktif;
+nominal berbeda menghasilkan `409 payment_pending` (dengan `details.payment`).
 
 `GET /wali/tagihan`:
 
@@ -817,15 +838,18 @@ sehingga kartu riwayat tidak tampil kosong.
 `POST /wali/tagihan/:id/bayar` (JSON):
 
 ```json
-{ "nominal": 300000, "simulateFailure": false }
+{ "nominal": 300000, "simulateFailure": false, "simulatePending": false }
 ```
 
 - `nominal` wajib, minimal 1 dan tidak boleh melebihi sisa tagihan.
-- `simulateFailure` opsional; `true` membuat transaksi berstatus `kedaluwarsa`.
-- Payment gateway disimulasikan: metode `QRIS` untuk pelunasan, `Virtual Account BCA`
-  untuk pembayaran sebagian (`GoPay` tersedia pada tipe frontend).
+- `simulateFailure` dan `simulatePending` hanya dipakai mode `mock`; keduanya
+  diabaikan pada mode `midtrans`.
+- Mode `mock` memilih metode `QRIS` untuk pelunasan dan `Virtual Account BCA`
+  untuk pembayaran sebagian (perilaku lama). Mode `midtrans` memakai Snap
+  sehingga kanal sebenarnya (`qris`, `bca_va`, `gopay`, dan sebagainya)
+  ditentukan saat wali membayar.
 
-**200**:
+**200 — mode mock (langsung berhasil)**:
 
 ```json
 {
@@ -836,6 +860,8 @@ sehingga kartu riwayat tidak tampil kosong.
     "amount": 300000,
     "method": "QRIS",
     "status": "berhasil",
+    "provider": "mock",
+    "channel": "qris",
     "createdAt": "2026-11-26T14:02:41.115Z"
   },
   "bill": {
@@ -851,7 +877,35 @@ sehingga kartu riwayat tidak tampil kosong.
 }
 ```
 
-`payment.status`: `berhasil` | `kedaluwarsa` | `gagal`.
+**200 — mode Midtrans (menunggu webhook)**:
+
+```json
+{
+  "payment": {
+    "id": "TRX-20261206-0001",
+    "number": "TRX-20261206-0001",
+    "billId": "bill-fikri-current",
+    "billPeriod": "2026-10-31T17:00:00.000Z",
+    "studentName": "Fikri Ramadhan",
+    "amount": 300000,
+    "method": "Midtrans",
+    "status": "menunggu",
+    "provider": "midtrans",
+    "paymentUrl": "https://app.sandbox.midtrans.com/snap/v2/vtweb/…",
+    "token": "66e4fa55-…",
+    "expiresAt": "2026-12-06T09:00:00.000Z",
+    "createdAt": "2026-12-06T08:00:00.000Z",
+    "paidAt": null,
+    "source": "aplikasi",
+    "balanceAfter": 300000
+  },
+  "bill": { "paid": 0, "total": 300000 }
+}
+```
+
+`payment.status`: `menunggu` | `berhasil` | `kedaluwarsa` | `gagal`.
+`menunggu` berarti charge sudah dibuat tetapi dana belum diterima; frontend
+harus menampilkan halaman pembayaran dan mem-poll status.
 `bill.paid === bill.total` berarti lunas. Status tagihan turunan:
 `belum_bayar` (paid 0), `sebagian` (0 < paid < total), `lunas` (paid ≥ total).
 `bill.payments` (temuan #54) berisi riwayat transaksi tagihan itu dengan bentuk
@@ -872,6 +926,8 @@ sisa setelah tiap transaksi tanpa panggilan tambahan.
     "amount": 300000,
     "method": "QRIS",
     "status": "berhasil",
+    "provider": "mock",
+    "channel": "qris",
     "createdAt": "2026-11-26T14:02:41.115Z",
     "paidAt": "2026-11-26T14:02:41.115Z",
     "source": "aplikasi",
@@ -881,8 +937,8 @@ sisa setelah tiap transaksi tanpa panggilan tambahan.
 ]
 ```
 
-Temuan #54 menambahkan field berikut (semua **opsional** bagi frontend; yang
-sudah ada tetap):
+Field `Payment` yang ditambahkan gateway (semua **opsional** bagi frontend;
+transaksi manual/mock lama tidak berubah):
 
 | Field | Arti |
 | --- | --- |
@@ -890,8 +946,112 @@ sudah ada tetap):
 | `studentName` | Nama siswa pemilik tagihan. |
 | `paidAt` | Waktu pembayaran diterima (`null` bila belum). |
 | `source` | `aplikasi` (dibayar wali) atau `pengelola` (dicatat manual pengelola). |
+| `provider` | `mock` atau `midtrans`; tidak ada pada transaksi manual. |
+| `channel` | Kanal gateway yang dipakai, mis. `qris`, `bca_va`, `gopay`. |
+| `paymentUrl` | Halaman pembayaran hosted Midtrans Snap (mode `midtrans`). |
+| `token` | Token Snap untuk popup/embed. |
+| `expiresAt` | Batas waktu transaksi `menunggu`. |
+| `failureReason` | Alasan transaksi `gagal`/`kedaluwarsa` (bila ada). |
 | `balanceAfter` | Sisa tagihan setelah transaksi ini. |
 | `proof` | Bukti pembayaran manual (`{ name, size, url? }`). |
+
+### 3.7.1 Webhook Midtrans
+
+Daftarkan URL berikut di dashboard Midtrans (Sandbox/Production):
+
+```text
+https://<domain-backend>/publik/pembayaran/midtrans
+```
+
+Payload notifikasi Midtrans diproses dengan aturan:
+
+1. **Signature wajib valid.** Backend menghitung
+   `SHA512(order_id + status_code + gross_amount + MIDTRANS_SERVER_KEY)` dan
+   membandingkannya dengan `signature_key`. `gross_amount` memakai string mentah
+   dari payload. Signature salah → `401 UNAUTHORIZED`, data tidak berubah.
+2. **Order dikenal dan provider cocok.** `order_id` adalah `payment.id`
+   (`TRX-YYYYMMDD-NNNN`). Order tak dikenal dibalas `200` dengan
+   `{ received: true, ignored: true, reason: "unknown_order" }` agar Midtrans
+   tidak retry tanpa akhir.
+3. **Nominal harus sama** dengan nominal transaksi. Bila berbeda, notifikasi
+   diabaikan (`reason: "amount_mismatch"`) dan status tidak berubah.
+4. **Idempotent.** Notifikasi yang sama boleh datang berkali-kali. Begitu
+   transaksi final (`berhasil`/`kedaluwarsa`/`gagal`), notifikasi berikutnya
+   dibalas `200` tanpa menambah `bill.paid` lagi.
+5. **`bill.paid` hanya berubah saat sukses.** Transaksi `menunggu` tidak
+   mengubah tagihan. Webhook `settlement`/`capture` yang sah menambah
+   `bill.paid` dan mengirim notifikasi ke wali + pengelola.
+
+Pemetaan status Midtrans:
+
+| `transaction_status` | Status internal |
+| --- | --- |
+| `settlement` | `berhasil` |
+| `capture` + `fraud_status=accept` | `berhasil` |
+| `capture` (fraud selain accept) / `pending` / `authorize` | `menunggu` |
+| `expire` | `kedaluwarsa` |
+| `deny` / `cancel` / `failure` | `gagal` |
+
+Contoh payload:
+
+```json
+{
+  "order_id": "TRX-20261206-0001",
+  "status_code": "200",
+  "gross_amount": "300000.00",
+  "transaction_status": "settlement",
+  "payment_type": "qris",
+  "transaction_id": "b1e4…",
+  "transaction_time": "2026-12-06T08:05:00+07:00",
+  "signature_key": "<sha512 hex>"
+}
+```
+
+`POST /publik/pembayaran/mock` menerima body yang lebih sederhana:
+
+```json
+{ "orderId": "TRX-20261206-0001", "amount": 300000, "status": "berhasil" }
+```
+
+Endpoint mock hanya aktif bila `PAYMENT_PROVIDER=mock` dan `NODE_ENV` bukan
+`production`. Dipakai oleh e2e dan folder Bruno `60 Payment Gateway (Mock)`.
+
+### 3.7.2 Redirect setelah pembayaran
+
+Bila `PAYMENT_FINISH_URL` diisi, charge Snap menyertakan URL itu sebagai
+`callbacks.finish`, `callbacks.unfinish`, dan `callbacks.error`. Setelah
+pembayaran, Midtrans mengembalikan browser ke URL tersebut dan menambahkan
+query parameter:
+
+```text
+?order_id=TRX-20261206-0001&status_code=200&transaction_status=settlement
+```
+
+Halaman frontend harus memakai `order_id` untuk memanggil
+`GET /wali/pembayaran/:order_id`, lalu menampilkan `menunggu`, `berhasil`,
+`kedaluwarsa`, atau `gagal`. **Redirect finish bukan bukti pembayaran lunas**:
+`transaction_status` di URL bisa masih `pending` dan bisa dimanipulasi
+pengguna. Hanya webhook yang boleh mengubah `bill.paid`. Bila
+`PAYMENT_FINISH_URL` kosong, Midtrans memakai Finish URL dari dashboard.
+
+Konfigurasi terkait:
+
+```env
+PAYMENT_PROVIDER=mock          # mock | midtrans
+PAYMENT_EXPIRY_MINUTES=60
+# Opsional; halaman frontend setelah pembayaran Snap.
+PAYMENT_FINISH_URL=http://localhost:5173/wali/pembayaran/selesai
+MIDTRANS_SERVER_KEY=
+MIDTRANS_CLIENT_KEY=
+MIDTRANS_IS_PRODUCTION=false
+# Opsional; default mengikuti MIDTRANS_IS_PRODUCTION.
+MIDTRANS_SNAP_BASE_URL=
+MIDTRANS_API_BASE_URL=
+```
+
+Job terjadwal tiap 5 menit menandai transaksi `menunggu` yang lewat
+`expiresAt` menjadi `kedaluwarsa` dan merekonsiliasi transaksi Midtrans yang
+webhook-nya tidak masuk lewat `GET /v2/{order_id}/status`.
 
 `GET /wali/pembayaran/:trxId` → `{ "payment": Payment, "bill": Bill }`, dengan
 `bill.payments` berisi semua transaksi tagihan itu.
@@ -2610,7 +2770,7 @@ dan **tidak pernah** dikembalikan. `POST /pengelola/akun` juga mengembalikan
   "months": ["2026-11-30T17:00:00.000Z", "2026-10-31T17:00:00.000Z", "2026-09-30T17:00:00.000Z"],
   "month": "2026-10-31T17:00:00.000Z",
   "bills": { "total": 900000, "count": 2, "lunas": 0, "sebagian": 1, "belum": 1 },
-  "payments": { "received": 450000, "transactions": 1, "failed": 0 },
+  "payments": { "received": 450000, "transactions": 1, "pending": 0, "failed": 0 },
   "honor": { "total": 2400000, "sessions": 40, "tutors": 4, "calculated": false },
   "honorPaid": { "amount": 0, "tutors": 0 },
   "institutionShare": -1500000
@@ -2618,6 +2778,9 @@ dan **tidak pernah** dikembalikan. `POST /pengelola/akun` juga mengembalikan
 ```
 
 Bila belum ada tagihan pada periode: `{ "state": "kosong", "months": [...], "month": "..." }`.
+`payments.received` dan `transactions` hanya menghitung transaksi `berhasil`;
+`pending` menghitung transaksi `menunggu`; `failed` menghitung `gagal` +
+`kedaluwarsa`. Transaksi `menunggu` tidak lagi dihitung sebagai gagal.
 Honor memakai rekap P7 bila sudah dihitung; bila belum, `calculated: false` dan
 nilai diestimasi dari presensi final bulan itu.
 
@@ -3079,8 +3242,9 @@ Klien wajib menyambung ulang saat koneksi terputus (lihat `retry` standar SSE).
 ## 8. Aturan Penting
 
 - **Tidak ada registrasi publik.** Akun dibuat lewat seed/operasional atau oleh
-  pengelola. Satu-satunya endpoint publik non-auth adalah `POST
-  /publik/konsultasi` (formulir minat, bukan pembuatan akun).
+  pengelola. Endpoint publik non-auth adalah `POST /publik/konsultasi`
+  (formulir minat, bukan pembuatan akun), webhook pembayaran
+  (`/publik/pembayaran/*`), dan `GET /health`.
 - **Jadwal → sesi les.** `PairSession` dimaterialisasi menjadi `LessonSession`
   untuk minggu-minggu ke depan. Sesi lampau tidak dibuat ulang; sesi yang sudah
   memiliki presensi tidak dihapus saat jadwal diubah.
@@ -3089,7 +3253,11 @@ Klien wajib menyambung ulang saat koneksi terputus (lihat `retry` standar SSE).
 - **Presensi.** Hanya tutor pemilik sesi yang boleh mengisi. Wali dapat
   menyetujui, mengajukan keberatan, atau memberi ulasan. Pengelola memfinalisasi
   presensi tervalidasi dan meninjau keberatan.
-- **Pembayaran.** Disimulasikan untuk metode gateway; pembayaran manual pengelola
+- **Pembayaran.** Mode `PAYMENT_PROVIDER=mock` mempertahankan simulasi lama
+  (`QRIS`/`Virtual Account BCA`, status langsung `berhasil`/`kedaluwarsa`).
+  Mode `midtrans` membuat charge Snap `menunggu`; `bill.paid` baru bertambah
+  setelah webhook `settlement`/`capture` yang signature-nya sah. Hanya satu
+  transaksi `menunggu` aktif per tagihan. Pembayaran manual pengelola tetap
   mendapat `source: "pengelola"` dan nomor `TRX-YYYYMMDD-NNNN`.
 - **Honor.** Dihitung dari sesi terfinalisasi pada bulan berjalan memakai tarif
   tutor per mapel. Tutor dapat melihat dan mengonfirmasi honor sendiri

@@ -507,13 +507,22 @@ model PaymentTransaction {
   billId     String
   billPeriod DateTime
   amount     Int
-  method     String // QRIS | Virtual Account BCA | GoPay
-  status     String // berhasil | kedaluwarsa | gagal
+  method     String // QRIS | Virtual Account BCA | GoPay | Midtrans
+  status     String // menunggu | berhasil | kedaluwarsa | gagal
   externalId String? @unique
   raw        Json?
   manual     Json?
   // Temuan #54: asal transaksi -- dibayar wali di aplikasi atau dicatat pengelola.
   source     String  @default("aplikasi")
+  // Payment gateway: transaksi manual tetap "manual", sedangkan transaksi
+  // aplikasi menyimpan provider yang membuat charge.
+  provider      String    @default("manual") // manual | mock | midtrans | xendit
+  providerRef   String? // transaction_id dari gateway
+  channel       String? // qris | bca_va | gopay | ...
+  paymentUrl    String? // halaman pembayaran hosted (Snap)
+  snapToken     String? // token Snap untuk popup/embed
+  expiresAt     DateTime?
+  failureReason String?
   createdAt  DateTime  @default(now())
   paidAt     DateTime?
 
@@ -521,6 +530,8 @@ model PaymentTransaction {
 
   @@index([billId])
   @@index([createdAt])
+  @@index([status, expiresAt])
+  @@index([providerRef])
 }
 
 model HonorRecap {

@@ -2673,6 +2673,155 @@ describe('Temuan Fase 6 · tarif & tagihan (#42)', () => {
   });
 });
 
+describe('Temuan Fase 6 · pembayaran gateway', () => {
+  it('mode mock: pending, webhook idempotent, nominal salah, dan kedaluwarsa', async () => {
+    const probe = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId: 'probe', amount: 1 },
+    });
+    // Server memakai PAYMENT_PROVIDER=midtrans: alur mock tidak tersedia.
+    if (probe.status === 404) return;
+
+    const bills = await api('/wali/tagihan', { token: state.wali.token });
+    assert.equal(bills.status, 200);
+    const bill = bills.json.priority ?? bills.json.others[0];
+    if (!bill) return;
+    const remaining = bill.total - bill.paid;
+    if (remaining <= 0) return;
+
+    const nominal = Math.min(1000, remaining);
+    const [created, concurrent] = await Promise.all([
+      api(`/wali/tagihan/${bill.id}/bayar`, {
+        method: 'POST',
+        token: state.wali.token,
+        body: { nominal, simulatePending: true },
+      }),
+      api(`/wali/tagihan/${bill.id}/bayar`, {
+        method: 'POST',
+        token: state.wali.token,
+        body: { nominal, simulatePending: true },
+      }),
+    ]);
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    assert.equal(concurrent.status, 200, JSON.stringify(concurrent.json));
+    hasKeys(created.json, ['payment', 'bill']);
+    assert.equal(created.json.payment.status, 'menunggu');
+    assert.equal(
+      concurrent.json.payment.id,
+      created.json.payment.id,
+      'dua permintaan bersamaan harus memakai transaksi yang sama',
+    );
+    assert.equal(created.json.bill.paid, bill.paid, 'tagihan belum boleh berubah');
+    assert.ok(created.json.payment.expiresAt, 'transaksi pending harus punya expiresAt');
+    assert.equal(created.json.payment.provider, 'mock');
+
+    const orderId = created.json.payment.id;
+    const amount = created.json.payment.amount;
+
+    // Permintaan bayar kedua dengan nominal berbeda ditolak selama pending.
+    const conflicting = await api(`/wali/tagihan/${bill.id}/bayar`, {
+      method: 'POST',
+      token: state.wali.token,
+      body: { nominal: Math.min(500, remaining), simulatePending: true },
+    });
+    assert.equal(conflicting.status, 409, JSON.stringify(conflicting.json));
+    assert.equal(conflicting.json.error.code, 'payment_pending');
+
+    // Nominal webhook tidak cocok: diabaikan, status tetap menunggu.
+    const mismatch = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId, amount: amount + 1, status: 'berhasil' },
+    });
+    assert.equal(mismatch.status, 200);
+    assert.equal(mismatch.json.ignored, true);
+    assert.equal(mismatch.json.reason, 'amount_mismatch');
+
+    const stillPending = await api(`/wali/pembayaran/${orderId}`, {
+      token: state.wali.token,
+    });
+    assert.equal(stillPending.json.payment.status, 'menunggu');
+
+    const settled = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId, amount, status: 'berhasil' },
+    });
+    assert.equal(settled.status, 200, JSON.stringify(settled.json));
+    assert.equal(settled.json.status, 'berhasil');
+
+    const afterSettle = await api(`/wali/pembayaran/${orderId}`, {
+      token: state.wali.token,
+    });
+    assert.equal(afterSettle.json.payment.status, 'berhasil');
+    assert.equal(afterSettle.json.bill.paid, bill.paid + amount);
+
+    // Webhook yang sama datang lagi tidak boleh menambah Bill.paid.
+    const duplicate = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId, amount, status: 'berhasil' },
+    });
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.json.ignored, true);
+    const afterDuplicate = await api(`/wali/pembayaran/${orderId}`, {
+      token: state.wali.token,
+    });
+    assert.equal(afterDuplicate.json.bill.paid, afterSettle.json.bill.paid);
+
+    // Transaksi pending yang kedaluwarsa tidak mengubah tagihan.
+    const rest = afterSettle.json.bill.total - afterSettle.json.bill.paid;
+    if (rest > 0) {
+      const expiring = await api(`/wali/tagihan/${bill.id}/bayar`, {
+        method: 'POST',
+        token: state.wali.token,
+        body: { nominal: Math.min(500, rest), simulatePending: true },
+      });
+      assert.equal(expiring.status, 200, JSON.stringify(expiring.json));
+      const expired = await api('/publik/pembayaran/mock', {
+        method: 'POST',
+        body: {
+          orderId: expiring.json.payment.id,
+          amount: expiring.json.payment.amount,
+          status: 'kedaluwarsa',
+        },
+      });
+      assert.equal(expired.status, 200);
+      const afterExpire = await api(
+        `/wali/pembayaran/${expiring.json.payment.id}`,
+        { token: state.wali.token },
+      );
+      assert.equal(afterExpire.json.payment.status, 'kedaluwarsa');
+      assert.equal(afterExpire.json.bill.paid, afterSettle.json.bill.paid);
+    }
+
+    // Endpoint webhook Midtrans tidak boleh aktif saat provider mock.
+    const midtrans = await api('/publik/pembayaran/midtrans', {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(midtrans.status, 404);
+  });
+
+  it('midtrans menolak signature yang tidak valid tanpa mengubah data', async () => {
+    const probe = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId: 'probe', amount: 1 },
+    });
+    // Hanya dapat diuji saat server dikonfigurasi dengan provider Midtrans.
+    if (probe.status !== 404) return;
+
+    const invalid = await api('/publik/pembayaran/midtrans', {
+      method: 'POST',
+      body: {
+        order_id: 'TRX-00000000-0000',
+        status_code: '200',
+        gross_amount: '1000.00',
+        transaction_status: 'settlement',
+        signature_key: '0'.repeat(128),
+      },
+    });
+    assert.equal(invalid.status, 401, JSON.stringify(invalid.json));
+  });
+});
+
 describe('Temuan Fase 6 · pembayaran & kuitansi (#54)', () => {
   it('Payment memuat field rincian dan kuitansi dapat diunduh', async () => {
     const payments = await api('/wali/pembayaran', { token: state.wali.token });

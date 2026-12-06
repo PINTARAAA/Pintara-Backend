@@ -236,6 +236,12 @@ export function serializeBillPayment(payment: any, bill?: any) {
     paidAt: payment.paidAt ?? payment.createdAt,
     // Temuan #54: asal transaksi + sisa tagihan setelah transaksi ini.
     source: payment.source === 'pengelola' ? 'pengelola' : 'aplikasi',
+    ...(payment.provider && payment.provider !== 'manual'
+      ? { provider: payment.provider }
+      : {}),
+    ...(payment.channel ? { channel: payment.channel } : {}),
+    ...(payment.paymentUrl ? { paymentUrl: payment.paymentUrl } : {}),
+    ...(payment.expiresAt ? { expiresAt: payment.expiresAt } : {}),
     ...(total ? { balanceAfter: Math.max(total - paidUntil, 0) } : {}),
     ...(proof ? { proof } : {}),
     ...(payment.manual ? { manual: payment.manual } : {}),

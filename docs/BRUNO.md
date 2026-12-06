@@ -4,7 +4,7 @@ Panduan ini melengkapi collection di [`bruno/pintara-api`](../bruno/pintara-api)
 Isinya bisa dipakai sebagai **collection Bruno** maupun **copy-paste cURL** ke
 tool lain (Postman, Insomnia, terminal).
 
-Collection memuat **245 request** untuk seluruh 157 endpoint:
+Collection memuat **257 request** dalam 11 folder:
 
 | Folder | Isi |
 | --- | --- |
@@ -16,6 +16,7 @@ Collection memuat **245 request** untuk seluruh 157 endpoint:
 | `20 Tutor` | 29 request modul tutor |
 | `30 Pengelola` | 91 request modul pengelola |
 | `50 Alur End-to-End` | Dua arah konfirmasi perubahan jadwal |
+| `60 Payment Gateway (Mock)` | Pending, webhook sukses/gagal, idempotensi |
 | `95 Manual` | Multipart, unduhan, SSE, ganti/lupa password |
 | `99 Negatif` | Guard 403/404/409/422 |
 
@@ -30,12 +31,39 @@ npx -y @usebruno/cli@4.4.0 run "00 Smoke" --env Local
 # Modul lengkap: Bootstrap dulu, lalu folder modul
 npx -y @usebruno/cli@4.4.0 run "00 Bootstrap" "10 Wali" -r --env Local
 npx -y @usebruno/cli@4.4.0 run "00 Bootstrap" "30 Pengelola" -r --env Local
+
+# Payment gateway mock (webhook + idempotensi)
+npx -y @usebruno/cli@4.4.0 run "00 Bootstrap" "60 Payment Gateway (Mock)" -r --env Local
 ```
 
 Di GUI Bruno: buka collection, pilih environment **Local**, jalankan
 **00 Bootstrap**, lalu folder modul. Detail urutan, batas laju login, dan
 catatan `95 Manual` ada di
 [`bruno/pintara-api/README.md`](../bruno/pintara-api/README.md).
+
+## Uji cepat payment gateway (mock)
+
+Dengan `PAYMENT_PROVIDER=mock` (default), buat transaksi `menunggu` lalu
+selesaikan lewat webhook:
+
+```bash
+# ID tagihan pertama yang belum lunas
+BILL=$(curl -s "$BASE/wali/tagihan" -H "Authorization: Bearer $WALI" \
+  | jq -r '(.priority // .others[0]).id')
+
+TRX=$(curl -s -X POST "$BASE/wali/tagihan/$BILL/bayar" \
+  -H "Authorization: Bearer $WALI" -H 'Content-Type: application/json' \
+  -d '{"nominal":1000,"simulatePending":true}' | jq -r .payment.id)
+
+# Webhook sukses; ulangi perintah ini untuk memastikan idempotent
+curl -s -X POST "$BASE/publik/pembayaran/mock" \
+  -H 'Content-Type: application/json' \
+  -d "{\"orderId\":\"$TRX\",\"amount\":1000,\"status\":\"berhasil\"}" | jq
+```
+
+Nominal webhook harus sama dengan nominal transaksi. Untuk mode Midtrans,
+endpoint mock dinonaktifkan (`404`); gunakan webhook
+`/publik/pembayaran/midtrans` dengan signature asli dari dashboard Midtrans.
 
 ## Alur konfirmasi perubahan jadwal
 

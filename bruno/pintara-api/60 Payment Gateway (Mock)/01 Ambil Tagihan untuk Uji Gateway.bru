@@ -1,0 +1,40 @@
+meta {
+  name: 01 Ambil Tagihan untuk Uji Gateway
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/wali/tagihan
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const bill = b.priority || (b.others || [])[0];
+  if (!bill) throw new Error("Seed tidak punya tagihan.");
+  const remaining = bill.total - bill.paid;
+  if (remaining <= 0) throw new Error("Tagihan sudah lunas. Jalankan npm run db:seed lalu ulangi.");
+  bru.setVar("gwBillId", bill.id);
+  bru.setVar("gwBillPaidBefore", String(bill.paid));
+  bru.setVar("gwAmount", String(Math.min(1000, remaining)));
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("variabel terisi", function () {
+    expect(bru.getVar("gwBillId")).to.be.a("string").and.not.empty;
+    expect(Number(bru.getVar("gwAmount"))).to.be.greaterThan(0);
+  });
+}
+
+docs {
+  Folder ini membutuhkan `PAYMENT_PROVIDER=mock` (default). Jalankan setelah **00 Bootstrap**, atau login wali lewat Bootstrap lebih dulu.
+}

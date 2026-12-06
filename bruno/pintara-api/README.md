@@ -1,14 +1,16 @@
 # Pintara API — Collection Bruno
 
-Satu collection untuk **seluruh 157 endpoint backend PINTARA**, ditambah folder
+Satu collection untuk **seluruh endpoint backend PINTARA**, ditambah folder
 **Smoke** yang aman dijalankan berulang setelah seed.
 
-- **245 request** dalam 10 folder.
+- **257 request** dalam 11 folder.
 - Token dan ID diambil otomatis lewat runtime variable; tidak ada token yang
   ditulis ke file environment.
 - Folder per modul bisa dijalankan sendiri setelah **00 Bootstrap**.
 - Endpoint berbahaya, unggahan multipart, unduhan berkas, dan SSE dipisahkan ke
   **95 Manual**.
+- Folder **60 Payment Gateway (Mock)** membutuhkan `PAYMENT_PROVIDER=mock`
+  (default) dan menguji alur `menunggu` → webhook → idempotensi.
 
 ## Peta folder
 
@@ -22,6 +24,7 @@ Satu collection untuk **seluruh 157 endpoint backend PINTARA**, ditambah folder
 | `20 Tutor` | 29 request modul tutor | Sebagian mengubah data |
 | `30 Pengelola` | 91 request modul pengelola | Sebagian mengubah data |
 | `50 Alur End-to-End` | Dua alur konfirmasi perubahan jadwal | Mengubah data; seed ulang per alur |
+| `60 Payment Gateway (Mock)` | 12 request pending → webhook → idempotensi | Mengubah data tagihan; **butuh `PAYMENT_PROVIDER=mock`** |
 | `95 Manual` | Multipart, unduhan, SSE, ganti/lupa password | **Jangan Run All**; pilih manual |
 | `99 Negatif` | Guard 403/404/409/422 | Ya setelah seed baru; membuat satu pengajuan uji |
 
@@ -81,6 +84,34 @@ Jalankan **satu alur saja** setelah seed baru:
 Alur A memakai rutin IPA Aisyah; alur B memakai rutin IPA Aisyah yang sama.
 Karena itu, seed ulang sebelum menjalankan alur berikutnya.
 
+### D. Payment gateway (mock)
+
+Folder ini menguji alur gateway tanpa akun Midtrans. Pastikan server memakai
+`PAYMENT_PROVIDER=mock` (default), lalu:
+
+```bash
+cd bruno/pintara-api
+npx -y @usebruno/cli@4.4.0 run "00 Bootstrap" "60 Payment Gateway (Mock)" -r --env Local
+```
+
+Urutannya: membuat transaksi `menunggu` (`simulatePending: true`), memastikan
+`bill.paid` belum berubah, mengirim webhook nominal salah, webhook sukses,
+webhook sukses ganda, lalu transaksi `kedaluwarsa`. Seed ulang sebelum
+mengulang karena saldo tagihan ikut berubah.
+
+Untuk Midtrans sandbox, ubah `.env`:
+
+```env
+PAYMENT_PROVIDER=midtrans
+MIDTRANS_SERVER_KEY=...
+MIDTRANS_CLIENT_KEY=...
+MIDTRANS_IS_PRODUCTION=false
+```
+
+lalu daftarkan `https://<domain-publik>/publik/pembayaran/midtrans` sebagai
+notification URL di dashboard Midtrans (gunakan ngrok/cloudflared untuk lokal).
+Pada mode ini folder mock mengembalikan `404` (memang dinonaktifkan).
+
 ## Menjalankan lewat CLI
 
 Dari folder collection:
@@ -98,6 +129,9 @@ npx -y @usebruno/cli@4.4.0 run "00 Bootstrap" "30 Pengelola" -r --env Local
 
 # Alur end-to-end
 npx -y @usebruno/cli@4.4.0 run "00 Bootstrap" "50 Alur End-to-End/A. Wali ajukan -> Tutor konfirmasi" -r --env Local
+
+# Payment gateway mock (webhook + idempotensi)
+npx -y @usebruno/cli@4.4.0 run "00 Bootstrap" "60 Payment Gateway (Mock)" -r --env Local
 ```
 
 Beberapa folder bisa digabung dalam satu perintah agar login hanya sekali:
@@ -124,6 +158,7 @@ Seed ulang sebelum mengulang skenario yang mengubah data, terutama:
 
 - `50 Alur End-to-End` (kedua alur memakai sesi yang sama),
 - `10 Wali/03 Jadwal & Perubahan`,
+- `60 Payment Gateway (Mock)` (mengubah `bill.paid`),
 - `99 Negatif` (butuh `cr-0001` dan sesi IPA tanpa pengajuan),
 - pembayaran tagihan/honor dan penerbitan tagihan.
 
@@ -146,6 +181,8 @@ ulang lewat Bootstrap adalah cara paling aman.
 | `pengelolaChangeRequestId`, `pengelolaMonth` | Bootstrap 33–34 | Review perubahan & presensi |
 | `pengelolaHonorMonth`, `pengelolaHonorTutorId` | Bootstrap 37 | Honor |
 | `pengelolaBillId` | Bootstrap 42 | Tagihan & pembayaran manual |
+| `gwBillId`, `gwOrderId`, `gwOrderId2` | Folder 60 | Uji pembayaran gateway mock |
+| `gwAmount`, `gwAmount2`, `gwBillPaidBefore`, `gwBillPaidAfter` | Folder 60 | Nominal & saldo tagihan saat uji webhook |
 | `pengelolaSettingId`, `pengelolaLogId` | Bootstrap 43–44 | Pengaturan & riwayat notifikasi |
 
 Lihat nilainya lewat menu **Variables** di Bruno setelah request dijalankan.

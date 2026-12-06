@@ -48,6 +48,11 @@ export class ReviewDto {
 export class PayBillDto {
   @IsNumber() @Min(1) nominal!: number;
   @IsBoolean() @IsOptional() simulateFailure?: boolean;
+  /**
+   * Hanya untuk mock gateway: transaksi dibuat `menunggu` agar webhook dan
+   * idempotensi bisa diuji tanpa akun Midtrans. Diabaikan pada mode Midtrans.
+   */
+  @IsBoolean() @IsOptional() simulatePending?: boolean;
 }
 
 /** Temuan #48: wali memperbarui kontak sendiri. */

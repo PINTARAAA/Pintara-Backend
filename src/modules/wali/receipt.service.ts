@@ -22,6 +22,14 @@ const monthLabel = (value: Date) =>
     year: 'numeric',
   });
 
+const paymentStatusLabel = (status: string) =>
+  ({
+    berhasil: 'Berhasil',
+    menunggu: 'Menunggu',
+    kedaluwarsa: 'Kedaluwarsa',
+    gagal: 'Gagal',
+  })[status] ?? status;
+
 /**
  * Temuan #54 (opsional): kuitansi PDF satu transaksi pembayaran wali, memakai
  * generator PDF yang sudah dipakai laporan keuangan.
@@ -85,7 +93,7 @@ export class ReceiptService {
           ['Tanggal bayar', dateLabel(payment.paidAt)],
           ['Metode', payment.method],
           ['Sumber', payment.source === 'pengelola' ? 'Dicatat pengelola' : 'Dibayar di aplikasi'],
-          ['Status', payment.status === 'berhasil' ? 'Berhasil' : payment.status],
+          ['Status', paymentStatusLabel(payment.status)],
         ];
         doc.fontSize(10);
         for (const [label, value] of rows) {
