@@ -1616,6 +1616,42 @@ describe('Temuan Fase 4', () => {
     );
   });
 
+  it('#TL-17 GET /pengelola/pendaftaran tanpa status mengembalikan semua status', async () => {
+    const all = await api('/pengelola/pendaftaran', {
+      token: state.pengelola.token,
+    });
+    assert.equal(all.status, 200);
+    hasKeys(all.json, ['counts', 'items']);
+
+    const statuses = new Set(all.json.items.map((item) => item.status));
+    assert.ok(statuses.size > 1, 'tanpa status hanya memuat satu status');
+
+    const { counts } = all.json;
+    assert.equal(
+      all.json.items.length,
+      counts.menunggu_verifikasi + counts.terverifikasi + counts.ditolak,
+      'jumlah items tidak sama dengan total counts',
+    );
+
+    const times = all.json.items.map((item) => new Date(item.submittedAt).getTime());
+    assert.deepEqual(
+      times,
+      [...times].sort((a, b) => b - a),
+      'tanpa filter status tidak urut submittedAt desc',
+    );
+
+    for (const status of ['menunggu_verifikasi', 'terverifikasi', 'ditolak']) {
+      const filtered = await api(`/pengelola/pendaftaran?status=${status}`, {
+        token: state.pengelola.token,
+      });
+      assert.equal(filtered.status, 200);
+      assert.ok(
+        filtered.json.items.every((item) => item.status === status),
+        `filter status=${status} memuat status lain`,
+      );
+    }
+  });
+
   it('#17 sapaan wali tidak lagi ditebak dari nama', async () => {
     const rejected = await api('/pengelola/pendaftaran/reg-0107', {
       token: state.pengelola.token,

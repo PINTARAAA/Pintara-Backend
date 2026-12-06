@@ -268,10 +268,11 @@ export class PengelolaService {
     query?: string;
     level?: string;
   }) {
-    const status = filter.status ?? 'menunggu_verifikasi';
+    // TL-17: status kosong = semua status (tabel Pendaftaran di FE).
+    const status = filter.status?.trim() || undefined;
     const q = filter.query?.trim() ?? '';
     const where: any = {
-      status,
+      ...(status ? { status } : {}),
       ...(filter.level ? { level: filter.level } : {}),
       ...(q
         ? {
@@ -296,8 +297,10 @@ export class PengelolaService {
         // Temuan #16: tab "terverifikasi"/"ditolak" mengurutkan dari yang
         // terbaru berdasarkan waktu verifikasi/penolakan, bukan updatedAt yang
         // bisa sama pada data seed.
-        orderBy:
-          status === 'menunggu_verifikasi'
+        // TL-17: tanpa filter status, urutkan terbaru berdasarkan pengiriman.
+        orderBy: !status
+          ? { submittedAt: 'desc' }
+          : status === 'menunggu_verifikasi'
             ? { submittedAt: 'asc' }
             : status === 'ditolak'
               ? [{ rejectedAt: 'desc' }, { submittedAt: 'desc' }]
