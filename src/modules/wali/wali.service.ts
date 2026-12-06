@@ -5,6 +5,7 @@ import { AccessService } from '../shared/access.service';
 import { NotificationsService } from '../shared/notifications.service';
 import { SettingsService } from '../shared/settings.service';
 import { ScheduleChangeService } from '../shared/schedule-change.service';
+import { PaymentsService } from '../payments/payments.service';
 import type { ConfirmChangeDto } from '../shared/schedule-change.dto';
 import {
   serializeAttendanceSession,
@@ -49,6 +50,7 @@ export class WaliService {
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
     private readonly scheduleChanges: ScheduleChangeService,
+    private readonly paymentsService: PaymentsService,
   ) {}
 
   private lessonInclude = {
@@ -1254,126 +1256,15 @@ export class WaliService {
     return serializeBill(bill);
   }
 
-  async createPayment(userId: string, billId: string, dto: PayBillDto) {
-    const now = new Date();
-    // Temuan #33: nomor transaksi unik per hari, aman dari balapan. Format
-    // TRX-YYYYMMDD-NNNN; seed memakai TRX-SEED-… sehingga tidak bentrok.
-    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
-    const prefix = `TRX-${ymd}-`;
-    let result: {
-      payment: any;
-      bill: any;
-      paid: number;
-      settled: boolean;
-    } | null = null;
-    // BUG-20: baca tagihan, update `paid`, dan catat transaksi dalam satu
-    // transaksi DB. Update memakai kondisi `paid` lama agar dua permintaan
-    // bersamaan tidak saling menimpa.
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      try {
-        result = await this.prisma.$transaction(async (tx) => {
-          const bill = await tx.bill.findFirst({
-            where: { id: billId, student: { parentId: userId } },
-            include: { student: true, items: true },
-          });
-          if (!bill) throw ApiException.notFound('Tagihan tidak ditemukan');
-          const remaining = Math.max(0, bill.total - bill.paid);
-          if (dto.nominal <= 0 || dto.nominal > remaining) {
-            throw ApiException.badRequest('Nominal pembayaran tidak valid.');
-          }
-          const status = dto.simulateFailure ? 'kedaluwarsa' : 'berhasil';
-          const method =
-            dto.nominal === remaining ? 'QRIS' : 'Virtual Account BCA';
-          const last = await tx.paymentTransaction.findFirst({
-            where: { externalId: { startsWith: prefix } },
-            orderBy: { externalId: 'desc' },
-            select: { externalId: true },
-          });
-          const next =
-            (last?.externalId
-              ? Number(last.externalId.slice(prefix.length))
-              : 0) + 1;
-          const externalId = `${prefix}${String(next).padStart(4, '0')}`;
-          let paid = bill.paid;
-          if (status === 'berhasil') {
-            const updated = await tx.bill.updateMany({
-              where: { id: bill.id, paid: bill.paid },
-              data: {
-                paid: bill.paid + dto.nominal,
-                status:
-                  bill.paid + dto.nominal >= bill.total
-                    ? 'lunas'
-                    : 'sebagian',
-              },
-            });
-            if (!updated.count) {
-              throw ApiException.conflict(
-                'payment_conflict',
-                'Tagihan sudah berubah. Muat ulang lalu coba lagi.',
-              );
-            }
-            paid = bill.paid + dto.nominal;
-          }
-          const payment = await tx.paymentTransaction.create({
-            data: {
-              billId,
-              billPeriod: bill.period,
-              amount: dto.nominal,
-              method,
-              status,
-              externalId,
-              paidAt: status === 'berhasil' ? now : null,
-            },
-          });
-          return {
-            payment,
-            bill,
-            paid,
-            settled: paid >= bill.total,
-          };
-        });
-        break;
-      } catch (error) {
-        if (
-          error instanceof Prisma.PrismaClientKnownRequestError &&
-          error.code === 'P2002' &&
-          attempt < 4
-        ) {
-          continue;
-        }
-        throw error;
-      }
-    }
-    if (!result) {
-      throw ApiException.conflict(
-        'payment_conflict',
-        'Pembayaran sedang diproses. Muat ulang lalu coba lagi.',
-      );
-    }
-    const { payment, bill, settled } = result;
-    if (!dto.simulateFailure) {
-      await this.notifications.create(userId, {
-        kind: 'pembayaran',
-        title: 'Pembayaran berhasil',
-        body: `Tagihan ${bill.period.toLocaleDateString('id-ID', { month: 'long' })} Rp${dto.nominal.toLocaleString('id-ID')}`,
-        to: '/wali/tagihan?tab=riwayat',
-      });
-      // Temuan #53: pengelola juga perlu tahu pembayaran masuk.
-      await this.notifications.notifyRole('pengelola', {
-        kind: 'pembayaran',
-        title: 'Pembayaran tagihan diterima',
-        body: `${bill.student.name} · Rp${dto.nominal.toLocaleString('id-ID')} · ${settled ? 'Lunas' : 'Sebagian'}`,
-        to: `/pengelola/laporan-keuangan/tagihan/${bill.id}`,
-      });
-    }
-    const refreshed = await this.prisma.bill.findUnique({
-      where: { id: bill.id },
-      include: { student: true, items: true, payments: true },
-    });
-    return {
-      payment: serializePayment(payment),
-      bill: serializeBill(refreshed),
-    };
+  /**
+   * Pembayaran tagihan wali diteruskan ke PaymentsService.
+   *
+   * Mode `mock` (default lokal/CI) mempertahankan perilaku lama: transaksi
+   * langsung `berhasil`/`kedaluwarsa`. Mode `midtrans` membuat transaksi
+   * `menunggu` dan menunggu webhook sebelum menambah `Bill.paid`.
+   */
+  createPayment(userId: string, billId: string, dto: PayBillDto) {
+    return this.paymentsService.createBillPayment(userId, billId, dto);
   }
 
   async payments(userId: string) {

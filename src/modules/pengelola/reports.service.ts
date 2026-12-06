@@ -89,8 +89,14 @@ export class ReportsService {
     const successful = bills.flatMap((bill) =>
       bill.payments.filter((payment) => payment.status === 'berhasil'),
     );
+    const pending = bills.flatMap((bill) =>
+      bill.payments.filter((payment) => payment.status === 'menunggu'),
+    );
     const failed = bills.flatMap((bill) =>
-      bill.payments.filter((payment) => payment.status !== 'berhasil'),
+      bill.payments.filter(
+        (payment) =>
+          payment.status === 'gagal' || payment.status === 'kedaluwarsa',
+      ),
     );
 
     const honorLines = (recap?.lines ?? []).map((line) => ({
@@ -124,6 +130,7 @@ export class ReportsService {
         belum: billRows.filter((row) => row.status === 'belum_bayar').length,
         received: successful.reduce((sum, payment) => sum + payment.amount, 0),
         transactions: successful.length,
+        pending: pending.length,
         failed: failed.length,
         honorTotal,
         honorSessions: honorLines.reduce((sum, row) => sum + row.sessions, 0),
@@ -229,6 +236,7 @@ export class ReportsService {
       { label: 'Tagihan belum bayar', value: s.belum },
       { label: 'Pembayaran diterima', value: s.received },
       { label: 'Transaksi berhasil', value: s.transactions },
+      { label: 'Transaksi menunggu', value: s.pending },
       { label: 'Transaksi gagal', value: s.failed },
       { label: 'Total honor tutor', value: s.honorTotal },
       { label: 'Sesi honor', value: s.honorSessions },
