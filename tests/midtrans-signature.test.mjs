@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-test('Midtrans: signature, status, dan metode dipetakan dengan benar', () => {
+test('Midtrans: signature, status, metode, dan finish callback benar', () => {
   const output = execFileSync(
     path.join(ROOT, 'node_modules', '.bin', 'tsx'),
     [path.join('tests', 'fixtures', 'midtrans-signature.ts')],
@@ -32,4 +32,22 @@ test('Midtrans: signature, status, dan metode dipetakan dengan benar', () => {
   assert.equal(result.challenged.status, 'menunggu');
   assert.equal(result.expired.status, 'kedaluwarsa');
   assert.equal(result.denied.status, 'gagal');
+
+  assert.equal(result.charge.status, 'menunggu');
+  assert.equal(result.charge.token, 'snap-token-1');
+  assert.equal(
+    result.charge.paymentUrl,
+    'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-1',
+  );
+  assert.equal(
+    result.finishUrl,
+    'https://app.pintara.test/wali/pembayaran/selesai',
+  );
+  assert.deepEqual(result.snapBody.callbacks, {
+    finish: 'https://app.pintara.test/wali/pembayaran/selesai',
+    unfinish: 'https://app.pintara.test/wali/pembayaran/selesai',
+    error: 'https://app.pintara.test/wali/pembayaran/selesai',
+  });
+  assert.equal(result.snapBody.transaction_details.order_id, 'TRX-20261206-0001');
+  assert.equal(result.snapBody.transaction_details.gross_amount, 1000);
 });

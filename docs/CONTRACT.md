@@ -340,6 +340,10 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
    mode `midtrans`, `payment.status` menjadi `menunggu` dan frontend perlu
    membuka `paymentUrl`/`token` lalu mem-poll `GET /wali/pembayaran/:trxId`
    sampai final. `bill.paid` tidak berubah saat transaksi masih `menunggu`.
+   Bila backend mengisi `PAYMENT_FINISH_URL`, Midtrans mengembalikan browser
+   ke halaman itu dengan query `order_id`, `status_code`, dan
+   `transaction_status`; halaman frontend tetap wajib mem-poll status dan
+   tidak boleh menganggap redirect sebagai bukti lunas.
 3. **Metode pembayaran.** Mode `mock` memilih `QRIS` untuk pelunasan dan
    `Virtual Account BCA` untuk pembayaran sebagian, sama seperti mock frontend.
    Mode `midtrans` memakai Snap; `method`/`channel` mengikuti kanal yang benar-

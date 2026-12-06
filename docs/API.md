@@ -1016,11 +1016,31 @@ Contoh payload:
 Endpoint mock hanya aktif bila `PAYMENT_PROVIDER=mock` dan `NODE_ENV` bukan
 `production`. Dipakai oleh e2e dan folder Bruno `60 Payment Gateway (Mock)`.
 
+### 3.7.2 Redirect setelah pembayaran
+
+Bila `PAYMENT_FINISH_URL` diisi, charge Snap menyertakan URL itu sebagai
+`callbacks.finish`, `callbacks.unfinish`, dan `callbacks.error`. Setelah
+pembayaran, Midtrans mengembalikan browser ke URL tersebut dan menambahkan
+query parameter:
+
+```text
+?order_id=TRX-20261206-0001&status_code=200&transaction_status=settlement
+```
+
+Halaman frontend harus memakai `order_id` untuk memanggil
+`GET /wali/pembayaran/:order_id`, lalu menampilkan `menunggu`, `berhasil`,
+`kedaluwarsa`, atau `gagal`. **Redirect finish bukan bukti pembayaran lunas**:
+`transaction_status` di URL bisa masih `pending` dan bisa dimanipulasi
+pengguna. Hanya webhook yang boleh mengubah `bill.paid`. Bila
+`PAYMENT_FINISH_URL` kosong, Midtrans memakai Finish URL dari dashboard.
+
 Konfigurasi terkait:
 
 ```env
 PAYMENT_PROVIDER=mock          # mock | midtrans
 PAYMENT_EXPIRY_MINUTES=60
+# Opsional; halaman frontend setelah pembayaran Snap.
+PAYMENT_FINISH_URL=http://localhost:5173/wali/pembayaran/selesai
 MIDTRANS_SERVER_KEY=
 MIDTRANS_CLIENT_KEY=
 MIDTRANS_IS_PRODUCTION=false

@@ -76,6 +76,18 @@ export class MidtransGateway implements PaymentGateway {
           Math.round((input.expiresAt.getTime() - Date.now()) / 60_000),
         ),
       },
+      // Midtrans menambahkan `order_id`, `status_code`, dan
+      // `transaction_status` ke URL ini. Halaman frontend tetap harus
+      // memeriksa status ke backend; redirect bukan bukti pembayaran lunas.
+      ...(input.returnUrl
+        ? {
+            callbacks: {
+              finish: input.returnUrl,
+              unfinish: input.returnUrl,
+              error: input.returnUrl,
+            },
+          }
+        : {}),
     };
 
     const response = await fetch(

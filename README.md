@@ -263,6 +263,9 @@ BILLING_DUE_DAY=16           # tanggal jatuh tempo tagihan
 # dipakai untuk lokal/CI. Isi kredensial Midtrans untuk menguji sandbox.
 PAYMENT_PROVIDER=mock
 PAYMENT_EXPIRY_MINUTES=60
+# Opsional: halaman frontend setelah pembayaran Snap. Kosong = pakai
+# Finish URL dari dashboard Midtrans.
+PAYMENT_FINISH_URL=
 MIDTRANS_SERVER_KEY=
 MIDTRANS_CLIENT_KEY=
 MIDTRANS_IS_PRODUCTION=false
@@ -288,8 +291,12 @@ Midtrans. Untuk sandbox Midtrans:
 2. Set `PAYMENT_PROVIDER=midtrans`, lalu restart server.
 3. Daftarkan webhook `https://<domain-publik>/publik/pembayaran/midtrans` di
    dashboard Midtrans. Untuk lokal, gunakan ngrok/cloudflared.
-4. Bayar lewat Snap; status final diterima dari webhook, bukan dari respons
-   create charge.
+4. Opsional: isi `PAYMENT_FINISH_URL` dengan halaman hasil pembayaran frontend,
+   mis. `http://localhost:5173/wali/pembayaran/selesai`. Backend mengirimkannya
+   sebagai `callbacks.finish`/`unfinish`/`error`; Midtrans menambahkan
+   `order_id`, `status_code`, dan `transaction_status` ke URL itu.
+5. Bayar lewat Snap; status final diterima dari webhook, bukan dari respons
+   create charge atau redirect finish.
 
 `Bill.paid` hanya bertambah setelah webhook `settlement`/`capture` yang
 signature-nya sah. Transaksi `menunggu` yang lewat `PAYMENT_EXPIRY_MINUTES`

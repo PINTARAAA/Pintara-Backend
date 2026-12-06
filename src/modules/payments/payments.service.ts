@@ -103,6 +103,7 @@ export class PaymentsService {
           quantity: item.sessions,
         })),
         expiresAt,
+        returnUrl: env.payment.finishUrl || undefined,
         isFullPayment: input.nominal === remaining,
         simulateFailure: input.simulateFailure,
         simulatePending: input.simulatePending,

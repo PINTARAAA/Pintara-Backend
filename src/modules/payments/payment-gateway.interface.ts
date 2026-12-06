@@ -26,6 +26,8 @@ export interface CreateChargeInput {
   customer: GatewayCustomer;
   items: GatewayItem[];
   expiresAt: Date;
+  /** Halaman frontend setelah pembayaran selesai (opsional). */
+  returnUrl?: string;
   /** True bila nominal menutup seluruh sisa tagihan. */
   isFullPayment: boolean;
   /** Hanya dipakai MockGateway untuk mereproduksi simulateFailure lama. */

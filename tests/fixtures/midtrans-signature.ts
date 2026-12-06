@@ -7,12 +7,15 @@
  */
 process.env.MIDTRANS_SERVER_KEY = 'test-server-key';
 process.env.MIDTRANS_IS_PRODUCTION = 'false';
+process.env.PAYMENT_FINISH_URL =
+  'https://app.pintara.test/wali/pembayaran/selesai';
 
 async function main() {
   const { createHash } = await import('node:crypto');
   const { MidtransGateway } = await import(
     '../../src/modules/payments/midtrans.gateway'
   );
+  const { env } = await import('../../src/config/env');
 
   const gateway = new MidtransGateway();
   const orderId = 'TRX-20261206-0001';
@@ -67,6 +70,38 @@ async function main() {
     rejected = error?.getStatus?.() === 401;
   }
 
+  // createCharge diuji tanpa memanggil Midtrans: fetch diganti stub dan body
+  // permintaan diperiksa untuk memastikan callback redirect ikut terkirim.
+  const originalFetch = globalThis.fetch;
+  let snapBody: any = null;
+  globalThis.fetch = (async (_url: any, init: any) => {
+    snapBody = JSON.parse(String(init?.body ?? '{}'));
+    return new Response(
+      JSON.stringify({
+        token: 'snap-token-1',
+        redirect_url:
+          'https://app.sandbox.midtrans.com/snap/v2/vtweb/snap-token-1',
+        transaction_id: 'midtrans-trx-1',
+      }),
+      { status: 201, headers: { 'Content-Type': 'application/json' } },
+    );
+  }) as typeof fetch;
+
+  const charge = await gateway.createCharge({
+    orderId,
+    amount: 1000,
+    customer: {
+      name: 'Sari Wulandari',
+      email: 'sari.wulandari@example.test',
+      phone: '081234567890',
+    },
+    items: [{ name: 'Bahasa Inggris', price: 1000, quantity: 1 }],
+    expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+    returnUrl: env.payment.finishUrl,
+    isFullPayment: true,
+  });
+  globalThis.fetch = originalFetch;
+
   console.log(
     JSON.stringify({
       settled,
@@ -74,6 +109,9 @@ async function main() {
       expired,
       denied,
       rejected,
+      charge,
+      snapBody,
+      finishUrl: env.payment.finishUrl,
     }),
   );
 }
