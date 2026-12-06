@@ -1,0 +1,26 @@
+meta {
+  name: 08 Jadwal Wali
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/wali/jadwal
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["routines", "week"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}

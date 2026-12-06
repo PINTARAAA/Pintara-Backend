@@ -1,0 +1,38 @@
+meta {
+  name: 03 Bayar Tagihan
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/wali/tagihan/{{waliBillId}}/bayar
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "nominal": {{waliBillPayAmount}},
+    "simulateFailure": false
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() === 200 && b.payment?.id) bru.setVar("waliTrxNewId", b.payment.id);
+}
+
+tests {
+  test("status sesuai (200 / 400 / 409)", function () {
+    expect([200, 400, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Membuat transaksi simulasi. `nominal` tidak boleh melebihi sisa tagihan.
+}

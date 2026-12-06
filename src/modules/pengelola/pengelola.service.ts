@@ -8,6 +8,8 @@ import { RemindersService } from '../shared/reminders.service';
 import { OffersService } from '../shared/offers.service';
 import { CredentialsService } from '../shared/credentials.service';
 import { BillingService, TariffInput } from '../shared/billing.service';
+import { ScheduleService } from '../shared/schedule.service';
+import { ScheduleChangeService } from '../shared/schedule-change.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { ReportsService } from './reports.service';
 import { ApiException } from '../../common/errors';
@@ -43,8 +45,6 @@ import {
   addMinutesToTime,
   DAY_NAMES,
   dayIndex,
-  dateAtTime,
-  dayName,
   formatRequestedSchedule,
   formatShortAddress,
   guessSalutation,
@@ -97,6 +97,8 @@ export class PengelolaService {
     private readonly offerService: OffersService,
     private readonly credentials: CredentialsService,
     private readonly billing: BillingService,
+    private readonly schedules: ScheduleService,
+    private readonly scheduleChanges: ScheduleChangeService,
   ) {}
 
   private registrationInclude = {
@@ -798,7 +800,11 @@ export class PengelolaService {
         orderBy: { answeredAt: 'asc' },
       }),
       this.prisma.scheduleChangeRequest.findMany({
-        where: { status: 'ditinjau_pengelola' },
+        where: {
+          status: {
+            in: ['ditinjau_pengelola', 'konfirmasi_tutor', 'konfirmasi_wali'],
+          },
+        },
         include: {
           tutor: { include: { user: true } },
           student: { include: { parent: true } },
@@ -889,7 +895,7 @@ export class PengelolaService {
       end: session.end,
     }));
     const effectiveFrom = new Date(dto.effectiveFrom);
-    const conflict = await this.findScheduleConflict(draft, sessions);
+    const conflict = await this.schedules.findConflict(draft, sessions);
     if (conflict) {
       throw ApiException.conflict(
         'schedule_conflict',
@@ -980,7 +986,7 @@ export class PengelolaService {
         },
       });
     }
-    await this.syncLessons(pair.id);
+    await this.schedules.syncLessons(pair.id);
     // BUG-27: `pair` dari update/create masih membawa `sessions` lama. Muat
     // ulang setelah sesi rutin dibuat agar notifikasi menyebut hari/jam baru.
     const saved = await this.prisma.pair.findUnique({
@@ -1329,141 +1335,11 @@ export class PengelolaService {
   }
 
   async changeReview(id: string) {
-    const request = await this.prisma.scheduleChangeRequest.findUnique({
-      where: { id },
-      include: {
-        tutor: { include: { user: true } },
-        student: { include: { parent: true } },
-        pair: {
-          include: {
-            sessions: true,
-            student: { include: { parent: true } },
-            tutor: { include: { user: true } },
-          },
-        },
-      },
-    });
-    if (!request) throw ApiException.notFound('Pengajuan tidak ditemukan');
-    return await this.buildChangeReview(request);
+    return this.scheduleChanges.review(id);
   }
 
   async decideChange(id: string, dto: ChangeDecisionDto) {
-    const request = await this.prisma.scheduleChangeRequest.findUnique({
-      where: { id },
-      include: {
-        tutor: { include: { user: true } },
-        student: { include: { parent: true } },
-        pair: {
-          include: {
-            sessions: true,
-            student: { include: { parent: true } },
-            tutor: { include: { user: true } },
-          },
-        },
-      },
-    });
-    if (!request) throw ApiException.notFound('Pengajuan tidak ditemukan');
-    if (request.status !== 'ditinjau_pengelola') {
-      throw ApiException.conflict(
-        'already_processed',
-        'Pengajuan sudah diputuskan',
-      );
-    }
-    const review = await this.buildChangeReview(request);
-    if (dto.approved && review.conflict) {
-      throw ApiException.conflict(
-        'schedule_conflict',
-        'Jadwal bentrok.',
-        { conflict: review.conflict },
-      );
-    }
-    const status = dto.approved ? 'disetujui' : 'ditolak';
-    const updated = await this.prisma.scheduleChangeRequest.update({
-      where: { id },
-      data: { status, decidedAt: new Date() },
-      include: {
-        tutor: { include: { user: true } },
-        student: { include: { parent: true } },
-      },
-    });
-    if (dto.approved) {
-      const endTime = addMinutesToTime(
-        request.toStartTime,
-        request.durationMinutes,
-      );
-      if (request.scope === 'seterusnya') {
-        const routine =
-          (request.routineId
-            ? await this.prisma.pairSession.findUnique({
-                where: { id: request.routineId },
-              })
-            : null) ??
-          (await this.prisma.pairSession.findFirst({
-            where: {
-              pairId: request.pairId,
-              dayOfWeek: request.fromWeekday,
-              startTime: request.fromStartTime,
-            },
-          }));
-        if (routine) {
-          await this.prisma.pairSession.update({
-            where: { id: routine.id },
-            data: {
-              day: dayName(request.toWeekday),
-              dayOfWeek: request.toWeekday,
-              startTime: request.toStartTime,
-              endTime,
-            },
-          });
-        }
-        await this.syncLessons(request.pairId, request.effectiveDate);
-      } else {
-        // BUG-17: untuk perubahan "sekali", hari tujuan dihitung dari minggu
-        // `effectiveDate` memakai `toWeekday` (sebelumnya hari diabaikan).
-        const base = startOfDay(request.effectiveDate);
-        const diff = (request.toWeekday - base.getDay() + 7) % 7;
-        const targetDate = addDays(base, diff);
-        const target = dateAtTime(targetDate, request.toStartTime);
-        const targetEnd = dateAtTime(targetDate, endTime);
-        // Pindahkan sesi asal pada tanggal efektif, bukan menimpa sesi rutin
-        // yang kebetulan sudah ada di hari tujuan.
-        const source = await this.prisma.lessonSession.findFirst({
-          where: {
-            pairId: request.pairId,
-            start: {
-              gte: startOfDay(request.effectiveDate),
-              lt: addDays(startOfDay(request.effectiveDate), 1),
-            },
-            status: { not: 'dibatalkan' },
-          },
-          orderBy: { start: 'asc' },
-        });
-        if (source) {
-          await this.prisma.lessonSession.update({
-            where: { id: source.id },
-            data: { start: target, end: targetEnd },
-          });
-        } else {
-          await this.prisma.lessonSession.create({
-            data: {
-              pairId: request.pairId,
-              subject: request.subject,
-              start: target,
-              end: targetEnd,
-            },
-          });
-        }
-      }
-    }
-    await this.notifications.create(updated.student.parentId, {
-      kind: 'jadwal',
-      title: dto.approved
-        ? 'Pengajuan perubahan jadwal disetujui'
-        : 'Pengajuan perubahan jadwal ditolak',
-      body: `${updated.student.name} · ${dayName(updated.toWeekday)} ${updated.toStartTime}`,
-      to: '/wali/jadwal',
-    });
-    return serializeChangeRequestForReview(updated);
+    return this.scheduleChanges.decide(id, dto);
   }
 
   async attendanceOverview(month?: string) {
@@ -3276,220 +3152,6 @@ export class PengelolaService {
       rate: tutor.ratePerSession ?? 0,
       takenSlot,
     };
-  }
-
-  private async findScheduleConflict(draft: any, sessions: any[]) {
-    // BUG-26: cocokkan siswa berdasarkan ID, bukan nama. Draf baru mungkin
-    // hanya membawa offer/pendaftaran, jadi ID-nya diturunkan di sini.
-    const studentId =
-      draft.studentId ??
-      draft.student?.id ??
-      (draft.pairId
-        ? (
-            await this.prisma.pair.findUnique({
-              where: { id: draft.pairId },
-              select: { studentId: true },
-            })
-          )?.studentId
-        : null) ??
-      (draft.registrationId
-        ? (
-            await this.prisma.registration.findUnique({
-              where: { id: draft.registrationId },
-              select: { studentId: true },
-            })
-          )?.studentId
-        : null) ??
-      (draft.offerId
-        ? (
-            await this.prisma.tutorOffer.findUnique({
-              where: { id: draft.offerId },
-              include: { registration: { select: { studentId: true } } },
-            })
-          )?.registration.studentId
-        : null) ??
-      null;
-    for (let index = 0; index < sessions.length; index += 1) {
-      const session = sessions[index];
-      for (let prior = 0; prior < index; prior += 1) {
-        if (overlaps(sessions[prior], session, BUFFER_MINUTES)) {
-          return { index, with: 'sesi', other: sessions[prior] };
-        }
-      }
-    }
-    const others = await this.prisma.pair.findMany({
-      where: {
-        status: 'aktif',
-        ...(draft.pairId ? { id: { not: draft.pairId } } : {}),
-      },
-      include: {
-        sessions: true,
-        student: true,
-        tutor: { include: { user: true } },
-      },
-    });
-    for (let index = 0; index < sessions.length; index += 1) {
-      const session = sessions[index];
-      for (const pair of others) {
-        for (const existing of pair.sessions) {
-          if (
-            !overlaps(
-              {
-                start: existing.startTime,
-                end: existing.endTime,
-                ...{ day: existing.day },
-              },
-              session,
-              BUFFER_MINUTES,
-            )
-          ) {
-            continue;
-          }
-          if (pair.tutorId === draft.tutor?.id) {
-            return {
-              index,
-              with: 'tutor',
-              other: {
-                subject: existing.subject,
-                day: existing.day,
-                start: existing.startTime,
-                end: existing.endTime,
-                studentName: pair.student.name,
-              },
-            };
-          }
-          if (studentId && pair.studentId === studentId) {
-            return {
-              index,
-              with: 'siswa',
-              other: {
-                subject: existing.subject,
-                day: existing.day,
-                start: existing.startTime,
-                end: existing.endTime,
-                tutorName: pair.tutor.user.name,
-              },
-            };
-          }
-        }
-      }
-    }
-    return null;
-  }
-
-  private async buildChangeReview(request: any) {
-    const pair = request.pair;
-    const fromSession = {
-      subject: request.subject,
-      day: dayName(request.fromWeekday),
-      start: request.fromStartTime,
-      end: addMinutesToTime(request.fromStartTime, request.durationMinutes),
-    };
-    const toSession = {
-      subject: request.subject,
-      day: dayName(request.toWeekday),
-      start: request.toStartTime,
-      end: addMinutesToTime(request.toStartTime, request.durationMinutes),
-    };
-    const remaining = (pair?.sessions ?? []).filter(
-      (session: any) =>
-        !(
-          session.day === fromSession.day &&
-          session.startTime === fromSession.start
-        ),
-    );
-    // Temuan #22: pakai pemeriksaan yang sama dengan PUT /pengelola/jadwal
-    // supaya bentrok dengan pasangan lain (tutor/siswa) ikut terdeteksi,
-    // bukan hanya bentrok antarsesi di pasangan ini.
-    const conflict = await this.findScheduleConflict(
-      {
-        pairId: pair?.id,
-        tutor: pair?.tutorId ? { id: pair.tutorId } : undefined,
-        studentId: pair?.studentId ?? request.studentId,
-        student: pair?.student
-          ? { name: pair.student.name }
-          : { name: request.student?.name },
-      },
-      [...remaining.map(toSchedule), toSession],
-    );
-    if (conflict) {
-      conflict.index = 0;
-    }
-    return {
-      request: serializeChangeRequestForReview(request),
-      pair: pair ? serializePair(pair) : undefined,
-      fromSession,
-      toSession,
-      conflict,
-    };
-  }
-
-  /**
-   * BUG-16/BUG-17: buat ulang sesi masa depan dari rutin pasangan.
-   *
-   * - Hanya sesi `terjadwal` tanpa presensi yang dihapus; sesi `dibatalkan`
-   *   (cuti/berhenti) tetap utuh.
-   * - Tanggal yang sudah punya sesi `dibatalkan` tidak dibuatkan sesi baru.
-   * - `fromDate` opsional membatasi pembuatan ulang mulai tanggal efektif
-   *   (dipakai perubahan jadwal "seterusnya"), tanpa mengubah perilaku
-   *   pembuatan pasangan baru.
-   */
-  private async syncLessons(pairId: string, fromDate?: Date) {
-    const pair = await this.prisma.pair.findUnique({
-      where: { id: pairId },
-      include: { sessions: true },
-    });
-    if (!pair) return;
-    const now = new Date();
-    const base = fromDate ? startOfDay(fromDate) : startOfDay(now);
-    const deleteFrom = base > now ? base : now;
-    await this.prisma.lessonSession.deleteMany({
-      where: {
-        pairId,
-        start: { gte: deleteFrom },
-        attendance: null,
-        status: 'terjadwal',
-      },
-    });
-    const lower =
-      pair.effectiveFrom > deleteFrom
-        ? startOfDay(pair.effectiveFrom)
-        : deleteFrom;
-    // Tanggal yang sudah dibatalkan (cuti/berhenti) tidak dibuat ulang.
-    const cancelled = await this.prisma.lessonSession.findMany({
-      where: {
-        pairId,
-        start: { gte: lower },
-        status: 'dibatalkan',
-      },
-      select: { start: true },
-    });
-    const blockedDays = new Set(
-      cancelled.map((session) => startOfDay(session.start).getTime()),
-    );
-    const seenStarts = new Set<number>();
-    const rows: any[] = [];
-    for (const session of pair.sessions) {
-      const first = nextDateForDay(session.dayOfWeek, addDays(lower, -1));
-      for (let week = 0; week < 8; week += 1) {
-        const date = addDays(first, week * 7);
-        const start = dateAtTime(date, session.startTime);
-        if (start <= now || start < pair.effectiveFrom) continue;
-        if (fromDate && start < fromDate) continue;
-        if (blockedDays.has(startOfDay(start).getTime())) continue;
-        if (seenStarts.has(start.getTime())) continue;
-        seenStarts.add(start.getTime());
-        rows.push({
-          pairId,
-          subject: session.subject,
-          start,
-          end: dateAtTime(date, session.endTime),
-        });
-      }
-    }
-    if (rows.length) {
-      await this.prisma.lessonSession.createMany({ data: rows });
-    }
   }
 
   private async finalLessons(month: Date) {

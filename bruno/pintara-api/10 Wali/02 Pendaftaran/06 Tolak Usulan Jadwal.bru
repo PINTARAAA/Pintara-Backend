@@ -1,0 +1,32 @@
+meta {
+  name: 06 Tolak Usulan Jadwal
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/wali/pendaftaran/{{waliRegistrationId}}/usulan-jadwal/tolak
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "reason": "Jadwal bentrok dengan kegiatan sekolah (Bruno)."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Menolak usulan jadwal alternatif. Body opsional berisi `reason`.
+}

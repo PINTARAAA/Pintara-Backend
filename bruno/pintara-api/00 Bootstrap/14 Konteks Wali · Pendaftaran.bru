@@ -1,0 +1,30 @@
+meta {
+  name: 14 Konteks Wali · Pendaftaran
+  type: http
+  seq: 14
+}
+
+get {
+  url: {{baseUrl}}/wali/pendaftaran
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("waliRegistrationId", (b.registrations || [])[0]?.id || "reg-0100");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Mengambil pendaftaran berjalan. Bila kosong, memakai `reg-0100` sebagai fallback detail.
+}

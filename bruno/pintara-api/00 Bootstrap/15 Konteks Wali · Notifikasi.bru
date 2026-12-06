@@ -1,0 +1,33 @@
+meta {
+  name: 15 Konteks Wali · Notifikasi
+  type: http
+  seq: 15
+}
+
+get {
+  url: {{baseUrl}}/wali/notifikasi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("waliNotificationId", (b.unread || [])[0]?.id || (b.read || [])[0]?.id || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("memuat unread & read", function () {
+    expect(res.getBody().unread).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil satu ID notifikasi (belum dibaca lebih dulu).
+}

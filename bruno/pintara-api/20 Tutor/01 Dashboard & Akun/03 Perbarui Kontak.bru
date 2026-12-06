@@ -1,0 +1,28 @@
+meta {
+  name: 03 Perbarui Kontak
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/tutor/akun
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "whatsapp": "0812-1111-2222"
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

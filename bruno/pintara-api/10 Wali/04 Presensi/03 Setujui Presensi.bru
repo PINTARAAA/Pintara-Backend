@@ -1,0 +1,25 @@
+meta {
+  name: 03 Setujui Presensi
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/wali/presensi/{{waliPendingLessonId}}/setujui
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Hanya saat `belum_divalidasi`; selebihnya `409 already_processed`.
+}

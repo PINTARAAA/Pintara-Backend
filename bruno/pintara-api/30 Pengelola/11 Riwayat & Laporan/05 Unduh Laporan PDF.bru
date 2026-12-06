@@ -1,0 +1,34 @@
+meta {
+  name: 05 Unduh Laporan PDF
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/pengelola/laporan-keuangan/unduh
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "month": "{{pengelolaMonthStart}}",
+    "type": "lengkap",
+    "format": "pdf"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Membuat berkas PDF sungguhan dan mengembalikan URL storage.
+}

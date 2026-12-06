@@ -1,0 +1,31 @@
+meta {
+  name: 08 Tinjau Keberatan
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/pengelola/presensi/{{pengelolaObjectionSessionId}}/keberatan
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "corrected": true,
+    "actualStart": "16.00",
+    "actualEnd": "16.45",
+    "note": "Durasi dikoreksi sesuai keberatan (Bruno)."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}

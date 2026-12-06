@@ -1,0 +1,25 @@
+meta {
+  name: 04 Unggah Foto Tutor
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/pengelola/tutor/{{pengelolaTutorId}}/foto
+  body: multipartForm
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+body:multipart-form {
+  file: @file(./fixtures/sample.png)
+}
+
+tests {
+  test("status sesuai (200 / 404 / 422)", function () {
+    expect([200, 404, 422]).to.include(res.getStatus());
+  });
+}

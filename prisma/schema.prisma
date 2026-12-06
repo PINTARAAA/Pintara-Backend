@@ -260,8 +260,15 @@ model ScheduleChangeRequest {
   scope           String // sekali | seterusnya
   effectiveDate   DateTime
   reason          String
-  status          String   @default("ditinjau_pengelola") // ditinjau_pengelola | konfirmasi_tutor | disetujui | ditolak
+  // Perubahan jadwal hanya butuh konfirmasi pihak lawan pengaju: wali yang
+  // mengajukan menunggu tutor, begitu pula sebaliknya.
+  initiatedByRole  String    @default("wali") // wali | tutor
+  waliConfirmedAt  DateTime?
+  tutorConfirmedAt DateTime?
+  decisionNote     String?
+  status          String   @default("ditinjau_pengelola") // ditinjau_pengelola | konfirmasi_tutor | konfirmasi_wali | disetujui | ditolak
   submittedAt     DateTime @default(now())
+  reviewedAt      DateTime?
   decidedAt       DateTime?
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt

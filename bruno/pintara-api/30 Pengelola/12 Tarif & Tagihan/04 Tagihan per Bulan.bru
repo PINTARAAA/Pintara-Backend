@@ -1,0 +1,25 @@
+meta {
+  name: 04 Tagihan per Bulan
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/pengelola/tagihan
+  body: none
+  auth: none
+}
+
+params:query {
+  bulan: {{pengelolaMonth}}
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

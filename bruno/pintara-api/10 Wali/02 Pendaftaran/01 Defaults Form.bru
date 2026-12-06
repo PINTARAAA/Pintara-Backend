@@ -1,0 +1,21 @@
+meta {
+  name: 01 Defaults Form
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/wali/pendaftaran/defaults
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

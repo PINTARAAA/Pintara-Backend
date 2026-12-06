@@ -1,0 +1,39 @@
+meta {
+  name: 30 Konteks Pengelola · Pendaftaran
+  type: http
+  seq: 30
+}
+
+get {
+  url: {{baseUrl}}/pengelola/pendaftaran
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const items = b.items || [];
+  const waiting = items.filter((x) => x.status === "menunggu_verifikasi");
+  bru.setVar("pengelolaRegistrationId", waiting[0]?.id || "reg-0115");
+  bru.setVar("pengelolaRegistration2Id", waiting[1]?.id || waiting[0]?.id || "reg-0118");
+  bru.setVar("pengelolaRegistration3Id", waiting[2]?.id || waiting[0]?.id || "reg-0121");
+  bru.setVar("pengelolaVerifiedRegistrationId", items.find((x) => x.status === "terverifikasi" && !x.match)?.id || "reg-0112");
+  bru.setVar("pengelolaRejectedRegistrationId", items.find((x) => x.status === "ditolak")?.id || "reg-0107");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("memuat counts & items", function () {
+    expect(res.getBody().items).to.be.an("array");
+  });
+}
+
+docs {
+  Menyimpan tiga pendaftaran `menunggu_verifikasi` berbeda untuk edit, usulan, verifikasi, dan penolakan.
+}

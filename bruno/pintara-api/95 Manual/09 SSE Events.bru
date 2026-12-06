@@ -1,0 +1,21 @@
+meta {
+  name: 09 SSE Events
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/events
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+docs {
+  Server-Sent Events. Jangan dijalankan lewat Run All karena koneksi tidak ditutup. Uji manual dengan curl:
+
+  curl -N http://localhost:4000/events -H "Authorization: Bearer $WALI_TOKEN"
+}

@@ -1518,6 +1518,137 @@ describe('Pengelola · Pengaturan & Riwayat Notifikasi', () => {
   });
 });
 
+describe('Konfirmasi perubahan jadwal', () => {
+  it('pengajuan wali -> pengelola setuju -> tutor konfirmasi -> disetujui', async () => {
+    const live = await api('/wali/jadwal', { token: state.wali.token });
+    assert.equal(live.status, 200);
+    const busy = new Set(
+      (live.json.pendingRequests ?? []).map((item) => item.routineId),
+    );
+    const routine = (live.json.routines ?? []).find(
+      (item) => !busy.has(item.id),
+    );
+    if (!routine) return;
+
+    const created = await api('/wali/pengajuan-jadwal', {
+      method: 'POST',
+      token: state.wali.token,
+      body: {
+        routineId: routine.id,
+        scope: 'sekali',
+        day: 'Minggu',
+        startTime: '08.00',
+        reason: 'Uji e2e konfirmasi tutor',
+      },
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    assert.equal(created.json.initiatedByRole, 'wali');
+    assert.equal(typeof created.json.confirmations.wali, 'string');
+    assert.equal(created.json.confirmations.tutor, null);
+
+    const review = await api(
+      `/pengelola/pengajuan-jadwal/${created.json.id}`,
+      { token: state.pengelola.token },
+    );
+    assert.equal(review.status, 200);
+    if (review.json.conflict) return;
+
+    const approved = await api(
+      `/pengelola/pengajuan-jadwal/${created.json.id}`,
+      {
+        method: 'POST',
+        token: state.pengelola.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(approved.status, 200, JSON.stringify(approved.json));
+    assert.equal(approved.json.status, 'konfirmasi_tutor');
+    assert.equal(approved.json.initiatedByRole, 'wali');
+    assert.equal(typeof approved.json.confirmations.wali, 'string');
+    assert.equal(approved.json.confirmations.tutor, null);
+
+    const detail = await api(`/tutor/pengajuan-jadwal/${created.json.id}`, {
+      token: state.tutor.token,
+    });
+    assert.equal(detail.status, 200, JSON.stringify(detail.json));
+    assert.equal(detail.json.status, 'konfirmasi_tutor');
+
+    const confirmed = await api(
+      `/tutor/pengajuan-jadwal/${created.json.id}/konfirmasi`,
+      {
+        method: 'POST',
+        token: state.tutor.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
+    assert.equal(confirmed.json.status, 'disetujui');
+    assert.equal(typeof confirmed.json.confirmations.tutor, 'string');
+
+    const duplicate = await api(
+      `/tutor/pengajuan-jadwal/${created.json.id}/konfirmasi`,
+      {
+        method: 'POST',
+        token: state.tutor.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.json.error.code, 'already_processed');
+  });
+
+  it('pengajuan tutor -> pengelola setuju -> wali konfirmasi -> disetujui', async () => {
+    const live = await api('/wali/jadwal', { token: state.wali.token });
+    assert.equal(live.status, 200);
+    const busy = new Set(
+      (live.json.pendingRequests ?? []).map((item) => item.routineId),
+    );
+    const routine = (live.json.routines ?? []).find(
+      (item) => !busy.has(item.id),
+    );
+    if (!routine) return;
+
+    const created = await api('/tutor/pengajuan-jadwal', {
+      method: 'POST',
+      token: state.tutor.token,
+      body: {
+        sessionId: routine.id,
+        scope: 'sekali',
+        day: 'Minggu',
+        startTime: '10.00',
+        reason: 'Uji e2e konfirmasi wali',
+      },
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    assert.equal(created.json.initiatedByRole, 'tutor');
+    assert.equal(typeof created.json.confirmations.tutor, 'string');
+    assert.equal(created.json.confirmations.wali, null);
+
+    const approved = await api(
+      `/pengelola/pengajuan-jadwal/${created.json.id}`,
+      {
+        method: 'POST',
+        token: state.pengelola.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(approved.status, 200, JSON.stringify(approved.json));
+    assert.equal(approved.json.status, 'konfirmasi_wali');
+
+    const confirmed = await api(
+      `/wali/pengajuan-jadwal/${created.json.id}/konfirmasi`,
+      {
+        method: 'POST',
+        token: state.wali.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
+    assert.equal(confirmed.json.status, 'disetujui');
+    assert.equal(typeof confirmed.json.confirmations.wali, 'string');
+  });
+});
+
 describe('Kontrak error & validasi', () => {
   it('validasi DTO mengembalikan detail per field', async () => {
     const { status, json } = await api('/wali/pengajuan-jadwal', {
@@ -1842,7 +1973,14 @@ describe('Temuan Fase 4', () => {
 });
 
 describe('Temuan Fase 5 · pengingat otomatis (#37b)', () => {
-  const TUTOR_KINDS = ['presensi', 'keberatan', 'pengingat', 'rekap', 'honor'];
+  const TUTOR_KINDS = [
+    'presensi',
+    'keberatan',
+    'pengingat',
+    'rekap',
+    'honor',
+    'jadwal',
+  ];
   const WALI_KINDS = ['validasi', 'tagihan', 'jadwal', 'pembayaran', 'les'];
   const PENGELOLA_KINDS = [
     'pendaftaran',

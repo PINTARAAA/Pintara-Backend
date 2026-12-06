@@ -1,0 +1,41 @@
+meta {
+  name: 03 Ajukan Perubahan Jadwal
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/tutor/pengajuan-jadwal
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "sessionId": "ps-pr-aisyah-ipa",
+    "scope": "sekali",
+    "day": "Sabtu",
+    "startTime": "10.00",
+    "reason": "Dibuat dari collection Bruno."
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() === 200) bru.setVar("tutorNewChangeId", b.id || "");
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Menggunakan sesi rutin Aisyah IPA. Pengajuan ganda untuk sesi yang sama `409 already_processed`.
+}

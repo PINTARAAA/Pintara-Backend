@@ -1,0 +1,28 @@
+meta {
+  name: 02 Filter Tutor
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/pengelola/tutor
+  body: none
+  auth: none
+}
+
+params:query {
+  query: Budi
+  subject: Matematika
+  district: Bangkalan
+  status: aktif
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

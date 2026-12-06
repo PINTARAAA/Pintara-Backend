@@ -1,0 +1,32 @@
+meta {
+  name: 41 Konteks Pengelola · Konsultasi
+  type: http
+  seq: 41
+}
+
+get {
+  url: {{baseUrl}}/pengelola/konsultasi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("pengelolaConsultationId", (Array.isArray(b) ? b[0]?.id : "") || "konsul-0001");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil ID konsultasi pertama.
+}

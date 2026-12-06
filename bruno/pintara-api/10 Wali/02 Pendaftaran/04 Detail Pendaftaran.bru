@@ -1,0 +1,25 @@
+meta {
+  name: 04 Detail Pendaftaran
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/wali/pendaftaran/{{waliRegistrationId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Memakai ID dari Bootstrap; fallback `reg-0100`.
+}

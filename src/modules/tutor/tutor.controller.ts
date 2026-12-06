@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, Roles } from '../../common/decorators';
+import { ConfirmChangeDto } from '../shared/schedule-change.dto';
 import { TutorService } from './tutor.service';
 import {
   AttendanceDto,
@@ -145,6 +146,22 @@ export class TutorController {
     @Body() dto: TutorChangeDto,
   ) {
     return this.tutor.submitChange(user.id, dto);
+  }
+
+  @Get('pengajuan-jadwal/:id')
+  changeRequest(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.tutor.changeRequest(user.id, id);
+  }
+
+  /** Konfirmasi pengajuan perubahan jadwal yang diajukan wali. */
+  @Post('pengajuan-jadwal/:id/konfirmasi')
+  @HttpCode(200)
+  confirmChange(
+    @CurrentUser() user: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: ConfirmChangeDto,
+  ) {
+    return this.tutor.confirmChange(user.id, id, dto);
   }
 
   // ---------- Honor (temuan #50) ----------

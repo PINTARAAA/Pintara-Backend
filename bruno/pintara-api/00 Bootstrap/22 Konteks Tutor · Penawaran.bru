@@ -1,0 +1,33 @@
+meta {
+  name: 22 Konteks Tutor · Penawaran
+  type: http
+  seq: 22
+}
+
+get {
+  url: {{baseUrl}}/tutor/penawaran
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("tutorOfferId", (b.waiting || [])[0]?.id || (b.history || [])[0]?.id || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("memuat waiting & history", function () {
+    expect(res.getBody().waiting).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil penawaran menunggu jawaban, atau riwayat bila tidak ada.
+}

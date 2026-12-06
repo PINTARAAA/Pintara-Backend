@@ -1,0 +1,43 @@
+meta {
+  name: 02 Login Tutor
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "identifier": "budi.santoso",
+    "password": "pintara123"
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() !== 200) throw new Error("Login tutor gagal: " + JSON.stringify(b));
+  bru.setVar("tutorToken", b.token);
+  bru.setVar("tutorUserId", b.id);
+  bru.setVar("tutorName", b.name);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("token tersimpan", function () {
+    expect(bru.getVar("tutorToken")).to.be.a("string").and.not.empty;
+  });
+}
+
+docs {
+  Menyimpan `tutorToken` dan `tutorUserId`. Akun seed: budi.santoso / pintara123.
+}

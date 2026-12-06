@@ -1,0 +1,33 @@
+meta {
+  name: 06 Catat Penawaran Ditolak
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/pengelola/penawaran/{{pengelolaOfferId}}/ditolak
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "reason": "jadwal_bentrok",
+    "note": "Bentrok dengan jadwal lain."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409 / 422)", function () {
+    expect([200, 404, 409, 422]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Memakai penawaran riwayat; `409 already_answered` bila sudah dijawab.
+}

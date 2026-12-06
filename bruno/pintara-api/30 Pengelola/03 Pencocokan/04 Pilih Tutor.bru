@@ -1,0 +1,32 @@
+meta {
+  name: 04 Pilih Tutor
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/pengelola/pencocokan/{{pengelolaMatchRegistrationId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "tutorId": "tt-rina"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409 / 422)", function () {
+    expect([200, 409, 422]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Memilih Kak Rina (Bahasa Inggris) untuk pendaftaran Salma yang siap dicocokkan.
+}
