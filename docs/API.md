@@ -676,6 +676,11 @@ Bentuk satu sesi presensi (`pending`/`history`/`GET /wali/presensi/:id`):
   "topic": "Persamaan linear satu variabel",
   "notes": "Lanjut latihan soal dan pembahasan.",
   "attachments": ["dokumentasi.pdf"],
+  "attachment": {
+    "name": "dokumentasi.pdf",
+    "size": 12345,
+    "url": "/uploads/139ad3a4-….pdf"
+  },
   "status": "belum_divalidasi",
   "objection": { "reason": "…", "submittedAt": "…" },
   "review": { "rating": 5, "comment": "…", "submittedAt": "…" }
@@ -684,6 +689,11 @@ Bentuk satu sesi presensi (`pending`/`history`/`GET /wali/presensi/:id`):
 
 `status`: `belum_divalidasi` | `sudah_divalidasi` | `keberatan`.
 Field `objection`/`review`/`validatedAt`/`cancelReason` hanya muncul bila relevan.
+
+`attachment` berisi `{ name, size, url? }`. `url` hanya terisi bila berkas
+tertaut ke `File` hasil `POST /tutor/dokumentasi`; record lama yang hanya
+menyimpan nama + ukuran tetap tampil tanpa tautan. `attachments` dipertahankan
+untuk kompatibilitas klien lama.
 
 `POST /wali/presensi/:id/setujui` — tanpa body → mengembalikan sesi yang sudah divalidasi.
 
@@ -1980,6 +1990,10 @@ Setiap item `objections` adalah bentuk sesi tutor (bagian 4.2) **plus**
 `tutor: { name, initials }` dari `pair.tutor.user.name`, karena pengelola
 melihat presensi semua tutor (temuan #31). Bentuk yang sama dipakai
 `GET/POST /pengelola/presensi/:id/keberatan`.
+
+`record.attachment` pada item `objections` dan endpoint keberatan memuat
+`url` bila dokumentasi tertaut ke `File` (temuan #27), sehingga pengelola bisa
+membuka berkas yang sama dengan wali.
 
 `GET /pengelola/presensi/:id/keberatan` mengembalikan `404 NOT_FOUND` bila sesi
 tersebut tidak sedang berstatus `keberatan` (temuan #32a).

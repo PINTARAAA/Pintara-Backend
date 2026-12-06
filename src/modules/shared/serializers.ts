@@ -1,10 +1,25 @@
 import { dayName, initials, monthStart } from '../../common/utils';
 import { serializeBillPayment } from './pengelola.serializers';
 
+/**
+ * Temuan #27: bentuk dokumentasi yang sama dipakai wali dan pengelola.
+ * `url` hanya terisi bila record tertaut ke `File` hasil unggah tutor, sehingga
+ * record lama (nama + ukuran saja) tetap bisa ditampilkan tanpa tautan.
+ */
+function serializeAttachment(record: any) {
+  if (!record?.attachmentName) return undefined;
+  return {
+    name: record.attachmentName,
+    size: record.attachmentSize ?? 0,
+    ...(record.attachment?.url ? { url: record.attachment.url } : {}),
+  };
+}
+
 export function serializeAttendanceSession(session: any) {
   const record = session.attendance;
   const pair = session.pair;
   const tutorName = pair?.tutor?.user?.name ?? pair?.tutor?.name ?? 'Tutor';
+  const attachment = serializeAttachment(record);
   return {
     id: session.id,
     studentId: pair?.student?.id,
@@ -24,6 +39,7 @@ export function serializeAttendanceSession(session: any) {
     topic: record?.topic ?? '',
     notes: record?.notes ?? '',
     attachments: record?.attachmentName ? [record.attachmentName] : [],
+    ...(attachment ? { attachment } : {}),
     status: record?.validation ?? 'belum_divalidasi',
     // Temuan #30: sesi yang tidak terlaksana selalu punya alasan agar kartu
     // riwayat tidak kosong.
@@ -77,6 +93,7 @@ export function serializeTutorSession(session: any) {
   const record = session.attendance;
   const pair = session.pair;
   const tutorName = pair?.tutor?.user?.name ?? '';
+  const attachment = serializeAttachment(record);
   return {
     id: session.id,
     subject: session.subject,
@@ -104,18 +121,7 @@ export function serializeTutorSession(session: any) {
             : {}),
           ...(record.topic ? { topic: record.topic } : {}),
           ...(record.notes ? { notes: record.notes } : {}),
-          ...(record.attachmentName
-            ? {
-                attachment: {
-                  name: record.attachmentName,
-                  size: record.attachmentSize ?? 0,
-                  // Temuan #27: url tersedia bila berkas tertaut ke `File`.
-                  ...(record.attachment?.url
-                    ? { url: record.attachment.url }
-                    : {}),
-                },
-              }
-            : {}),
+          ...(attachment ? { attachment } : {}),
           ...(record.cancelReason ? { cancelReason: record.cancelReason } : {}),
           submittedAt: record.submittedAt,
           validation: record.validation,

@@ -198,7 +198,7 @@ berubah.
 | `RoutineDetail` | `GET /wali/jadwal/:id` | bentuk `Routine` |
 | `WaliSchedule` | `GET /wali/jadwal` | `{ students, activeStudentId, pendingRequests, week, routines, unreadNotifications }` |
 | `ChangeRequest` | `POST/GET /wali/pengajuan-jadwal…` | `{ id, routineId, studentId, subject, tutor, durationMinutes, from, to, scope, effectiveDate, reason, status, submittedAt }` |
-| `AttendanceSession` | `GET /wali/presensi`, `/wali/presensi/:id` | `{ id, studentId, studentName, subject, start, end, tutor, tutorAttendance, studentAttendance, topic, notes, attachments, status, … }` |
+| `AttendanceSession` | `GET /wali/presensi`, `/wali/presensi/:id` | `{ id, studentId, studentName, subject, start, end, tutor, tutorAttendance, studentAttendance, topic, notes, attachments, attachment?:{name,size,url?}, status, … }` |
 | `AttendanceOverview` | `GET /wali/presensi` | `{ pending, history, multipleStudents, unreadNotifications }` |
 | `LessonHistory` | `GET /wali/riwayat-les` | `{ students, studentId, months, month, sessions, summary }` |
 | `BillsOverview` | `GET /wali/tagihan` | `{ priority, others, unreadNotifications }` |
@@ -268,7 +268,7 @@ Turunan status wali:
 | `ChangeReview` | `GET /pengelola/pengajuan-jadwal/:id` | `{ request, pair?, fromSession, toSession, conflict }` |
 | `ChangeRequestForReview` | `request` di dalam `ChangeReview` | `{ …ChangeRequest, studentName, parentName }` |
 | Keputusan review | `POST /pengelola/pengajuan-jadwal/:id` | body `{ approved }` |
-| `FinalOverview` | `GET /pengelola/presensi` | `{ months, month, total, final, ready, waiting, disputed, notCollected, objections, readyByTutor }` |
+| `FinalOverview` | `GET /pengelola/presensi` | `{ months, month, total, final, ready, waiting, disputed, notCollected, objections, readyByTutor }` — item `objections` memakai `TutorSession` dan memuat `record.attachment.url` bila tertaut |
 | `ObjectionResolution` | `POST /pengelola/presensi/:id/keberatan` | `{ corrected, actualStart?, actualEnd?, note? }` |
 | `HonorRecap` | `GET /pengelola/honor` | `{ state, months, month, calculatedAt, total, sessions, paid, unpaid, unpaidHonors, paidHonors, skipped }` |
 | `TutorHonor` | di dalam `unpaidHonors` | `{ tutorId, name, shortName, lines, sessions, total, method }` |
