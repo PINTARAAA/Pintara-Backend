@@ -1,3 +1,20 @@
+const isProduction = process.env.NODE_ENV === 'production';
+const midtransProduction =
+  (process.env.MIDTRANS_IS_PRODUCTION ?? 'false') === 'true';
+// Validasi dini: typo seperti PAYMENT_PROVIDER=midtrnas tidak boleh diam-diam
+// jatuh ke mock dan membuat tagihan dianggap lunas tanpa uang masuk.
+const paymentProvider = (process.env.PAYMENT_PROVIDER ?? 'mock').toLowerCase();
+if (paymentProvider !== 'mock' && paymentProvider !== 'midtrans') {
+  throw new Error(
+    `PAYMENT_PROVIDER tidak dikenal: "${paymentProvider}". Gunakan "mock" atau "midtrans".`,
+  );
+}
+const paymentExpiryMinutes = Number(process.env.PAYMENT_EXPIRY_MINUTES ?? 60);
+const paymentExpiry = Number.isFinite(paymentExpiryMinutes) &&
+  paymentExpiryMinutes > 0
+  ? paymentExpiryMinutes
+  : 60;
+
 export const env = {
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: Number(process.env.PORT ?? 4000),
@@ -54,5 +71,26 @@ export const env = {
   billingDueDay: Number(process.env.BILLING_DUE_DAY ?? 16),
   // Temuan #51: interval ping SSE agar koneksi tidak diputus proxy.
   ssePingIntervalMs: Number(process.env.SSE_PING_INTERVAL ?? 25) * 1000,
-  isProduction: process.env.NODE_ENV === 'production',
+  // Payment gateway. Default "mock" agar lokal dan CI tidak membutuhkan
+  // kredensial Midtrans; transaksi mock mengikuti perilaku lama.
+  payment: {
+    provider: paymentProvider,
+    expiryMinutes: paymentExpiry,
+    midtrans: {
+      serverKey: process.env.MIDTRANS_SERVER_KEY ?? '',
+      clientKey: process.env.MIDTRANS_CLIENT_KEY ?? '',
+      isProduction: midtransProduction,
+      snapBaseUrl:
+        process.env.MIDTRANS_SNAP_BASE_URL ??
+        (midtransProduction
+          ? 'https://app.midtrans.com'
+          : 'https://app.sandbox.midtrans.com'),
+      apiBaseUrl:
+        process.env.MIDTRANS_API_BASE_URL ??
+        (midtransProduction
+          ? 'https://api.midtrans.com'
+          : 'https://api.sandbox.midtrans.com'),
+    },
+  },
+  isProduction,
 };
