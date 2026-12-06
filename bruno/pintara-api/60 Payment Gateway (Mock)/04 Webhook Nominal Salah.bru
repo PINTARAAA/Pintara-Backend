@@ -1,0 +1,41 @@
+meta {
+  name: 04 Webhook Nominal Salah
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/publik/pembayaran/mock
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "orderId": "{{gwOrderId}}",
+    "amount": {{gwWrongAmount}},
+    "status": "berhasil"
+  }
+}
+
+script:pre-request {
+  bru.setVar("gwWrongAmount", String(Number(bru.getVar("gwAmount")) + 1));
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("diabaikan karena nominal beda", function () {
+    expect(res.getBody().ignored).to.equal(true);
+    expect(res.getBody().reason).to.equal("amount_mismatch");
+  });
+}
+
+docs {
+  Nominal webhook wajib sama dengan nominal transaksi; jika tidak, status tidak berubah.
+}

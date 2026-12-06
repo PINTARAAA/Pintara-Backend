@@ -207,7 +207,7 @@ berubah.
 | `BillsOverview` | `GET /wali/tagihan` | `{ priority, others, unreadNotifications }` |
 | `Bill` / `BillItem` | `GET /wali/tagihan`, `/wali/tagihan/:id` | `{ id, number, studentName, period, dueDate, items:[{subject,sessions,unitPrice}], total, paid }` |
 | `PaymentResult` | `POST /wali/tagihan/:id/bayar` | `{ payment, bill }` |
-| `Payment` | `GET /wali/pembayaran`, `/wali/pembayaran/:trxId` | `{ id, number, billId, billPeriod, studentName?, amount, method, status, createdAt, paidAt, source, balanceAfter?, proof? }` |
+| `Payment` | `GET /wali/pembayaran`, `/wali/pembayaran/:trxId` | `{ id, number, billId, billPeriod, studentName?, amount, method, status, createdAt, paidAt, source, provider?, channel?, paymentUrl?, token?, expiresAt?, failureReason?, balanceAfter?, proof? }` |
 | `WaliAccount` | `GET /wali/akun` | `{ name, initials, role, email, whatsapp, username, avatarUrl, students, lbbContact, appVersion }` |
 | `RegistrationStatus` | `GET /wali/pendaftaran/…` | `{ registration, contact }` |
 | `NotificationList` | `GET /wali/notifikasi` | `{ unread, read }` |
@@ -220,7 +220,7 @@ Turunan status wali:
 | `RegistrationStage` | `GET /wali/pendaftaran/…` | `menunggu_verifikasi` \| `pencocokan_tutor` \| `selesai` \| `ditolak` |
 | `ScheduleProposal` (#45) | `registration.scheduleProposal` | `{ days, startTime, note?, status, proposedAt, decidedAt?, decisionNote? }` |
 | `BillStatus` | diturunkan dari `paid`/`total` | `belum_bayar` \| `sebagian` \| `lunas` |
-| `PaymentStatus` | `payment.status` | `berhasil` \| `kedaluwarsa` \| `gagal` |
+| `PaymentStatus` | `payment.status` | `menunggu` \| `berhasil` \| `kedaluwarsa` \| `gagal` |
 
 ### Tutor
 
@@ -313,7 +313,7 @@ Pengaju otomatis dianggap setuju; hanya pihak lawan yang mengonfirmasi (wali →
 | `StudentBillList` | `GET /pengelola/tagihan` | `{ months, month, total, paid, remaining, unpaid, partial, paidOff }` |
 | `StudentBillRow` | di dalam daftar | `{ id, studentName, sessions, dueDate, total, remaining, status }` |
 | `StudentBill` | `GET /pengelola/tagihan/:id` | `{ id, number, studentName, guardianName, period, dueDate, items, payments }` |
-| `BillPayment` | di dalam `payments` | `{ id, number?, amount, method, status, createdAt, paidAt, source?, balanceAfter?, proof?, manual? }` — `createdAt` = tanggal bayar (#35), `number`/`source`/`balanceAfter` #54 |
+| `BillPayment` | di dalam `payments` | `{ id, number?, amount, method, status, createdAt, paidAt, source?, provider?, channel?, paymentUrl?, expiresAt?, balanceAfter?, proof?, manual? }` — `createdAt` = tanggal bayar (#35), `number`/`source`/`balanceAfter` #54 |
 | `ManualPaymentInput` | `POST /pengelola/tagihan/:id/pembayaran` | `{ amount, paidAt, method, proof? }`; `proof` boleh berkas multipart, `proofFileId`, atau objek `{ name, size }` lama |
 | `ReportInput` / `ReportFile` | `POST /pengelola/laporan-keuangan/unduh` | `{ month, type, format }` → `{ name, size, url }` |
 | `NotificationSetting` | `GET/PUT /pengelola/pengaturan-notifikasi` | `{ id, group, title, screenTitle, recipient, trigger, activeNote, enabled, channel, timing, template, variables, sample, previewNote }` |
@@ -335,11 +335,16 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
    - `POST /wali/tagihan/:id/bayar` ↔ `POST /wali/tagihan/:id/pembayaran`
 2. **Bentuk pembayaran.** Frontend memanggil `createPayment(id, nominal)` dengan
    body `{ nominal }` dan mengharapkan `PaymentResult = { payment, bill }`.
-   Backend mengikuti bentuk itu; `simulateFailure` opsional menghasilkan
-   `kedaluwarsa` (sesuai mock frontend dan layar "Pembayaran gagal").
-3. **Metode pembayaran.** Backend memilih `QRIS` untuk pelunasan dan
+   Backend mengikuti bentuk itu. Pada mode `mock` (default), respons tetap
+   sinkron: `berhasil`, atau `kedaluwarsa` bila `simulateFailure: true`. Pada
+   mode `midtrans`, `payment.status` menjadi `menunggu` dan frontend perlu
+   membuka `paymentUrl`/`token` lalu mem-poll `GET /wali/pembayaran/:trxId`
+   sampai final. `bill.paid` tidak berubah saat transaksi masih `menunggu`.
+3. **Metode pembayaran.** Mode `mock` memilih `QRIS` untuk pelunasan dan
    `Virtual Account BCA` untuk pembayaran sebagian, sama seperti mock frontend.
-   Tipe `GoPay` tetap didukung pada level data.
+   Mode `midtrans` memakai Snap; `method`/`channel` mengikuti kanal yang benar-
+   benar dipakai wali (`qris`, `bca_va`, `gopay`, …). Tipe `GoPay` tetap
+   didukung pada level data.
 4. **Notifikasi.** Backend menyimpan `kind` sebagai string sehingga dapat
    memuat seluruh nilai yang dipakai tiap layar: wali (`validasi`, `tagihan`,
    `pembayaran`, `les`, `jadwal`), tutor (`presensi`, `keberatan`, `pengingat`,
@@ -352,7 +357,9 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
    backend mengembalikan `{ id, registrationNumber, submittedAt, studentName }`.
 6. **`?hasil=gagal`.** Frontend menambahkan parameter ini saat development untuk
    mensimulasikan kegagalan. Backend tidak membaca query tersebut; gunakan
-   `simulateFailure: true` pada body pembayaran.
+   `simulateFailure: true` pada body pembayaran. Untuk menguji transaksi
+   `menunggu` dan webhook di mode mock, gunakan `simulatePending: true`
+   (khusus mock; diabaikan pada mode Midtrans).
 7. **Data mock vs nyata.** Beberapa layar frontend masih memakai data contoh
    (mis. `PengelolaMenu.failedNotifications`). Backend menghitung nilai nyata
    dari database dan mengembalikan tipe yang sama.
@@ -560,6 +567,14 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
     dan `proof`; pembayaran manual pengelola bernomor `TRX-YYYYMMDD-NNNN`.
     Daftar pembayaran wali menyertakan `bill.payments`; kuitansi tersedia di
     `GET /wali/pembayaran/:trxId/kuitansi` (PDF lewat `pdfkit`).
+60. **Payment gateway.** `PaymentTransaction` mendapat `provider`,
+    `providerRef`, `channel`, `paymentUrl`, `snapToken`, `expiresAt`, dan
+    `failureReason`; status baru `menunggu`. `PAYMENT_PROVIDER` memilih
+    `mock` (perilaku lama, default lokal/CI) atau `midtrans` (Snap + webhook).
+    `Bill.paid` hanya berubah saat `berhasil`. Webhook Midtrans memverifikasi
+    `signature_key` SHA-512 dan idempotent; satu tagihan hanya boleh punya satu
+    transaksi `menunggu`. Field gateway pada `Payment` semuanya opsional,
+    sehingga tipe frontend lama tetap valid.
 
 ## Ringkasan Parity
 
@@ -655,6 +670,10 @@ temuan pada laporan tersebut.
   (opsional) dan `TutorOfferList = { waiting, history }`.
 - #54 menambah field opsional pada `Payment` (semua nama field sudah dipakai
   tipe frontend) dan endpoint kuitansi.
+- Payment gateway menambah `PaymentStatus = "menunggu"` dan field opsional
+  `provider`, `channel`, `paymentUrl`, `token`, `expiresAt`, `failureReason`.
+  Pada mode `mock` (default) alur lama tetap sinkron; frontend hanya perlu
+  menangani `menunggu` bila `PAYMENT_PROVIDER=midtrans`.
 - #51 butuh koneksi `fetch` ke `GET /events` dengan header `Authorization`.
 - #36: respons buat akun/reset kini memuat `credentialDelivery`; login/me
   memuat `mustChangePassword`.

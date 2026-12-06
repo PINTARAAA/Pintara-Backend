@@ -1,0 +1,32 @@
+meta {
+  name: 10 Webhook Kedaluwarsa
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/publik/pembayaran/mock
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "orderId": "{{gwOrderId2}}",
+    "amount": {{gwAmount2}},
+    "status": "kedaluwarsa"
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("kedaluwarsa", function () {
+    expect(res.getBody().status).to.equal("kedaluwarsa");
+  });
+}

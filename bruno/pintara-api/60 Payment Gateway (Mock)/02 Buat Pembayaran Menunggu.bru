@@ -1,0 +1,49 @@
+meta {
+  name: 02 Buat Pembayaran Menunggu
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/wali/tagihan/{{gwBillId}}/bayar
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "nominal": {{gwAmount}},
+    "simulatePending": true
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() === 200 && b.payment) {
+    bru.setVar("gwOrderId", b.payment.id);
+    bru.setVar("gwAmount", String(b.payment.amount));
+    bru.setVar("gwBillPaidBefore", String(b.bill.paid));
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("transaksi menunggu & tagihan belum berubah", function () {
+    const b = res.getBody();
+    expect(b.payment.status).to.equal("menunggu");
+    expect(b.payment.provider).to.equal("mock");
+    expect(b.payment.expiresAt).to.be.a("string");
+    expect(b.bill.paid).to.equal(Number(bru.getVar("gwBillPaidBefore")));
+  });
+}
+
+docs {
+  `simulatePending` hanya berlaku di mock dan dipakai untuk menguji webhook. Pada Midtrans, transaksi memang selalu `menunggu` sampai dibayar.
+}

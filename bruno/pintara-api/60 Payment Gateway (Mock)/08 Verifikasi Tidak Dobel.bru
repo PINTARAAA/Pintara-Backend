@@ -1,0 +1,24 @@
+meta {
+  name: 08 Verifikasi Tidak Dobel
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/wali/pembayaran/{{gwOrderId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("paid tidak berubah", function () {
+    expect(res.getBody().bill.paid).to.equal(Number(bru.getVar("gwBillPaidAfter")));
+  });
+}

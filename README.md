@@ -18,9 +18,10 @@ Kontrak API mengikuti tipe dan pemanggilan pada repo frontend PINTARA (`wali`, `
 | Auth | JWT Bearer + bcrypt |
 | Storage | Disk lokal (`uploads/`) atau S3-compatible (MinIO/R2/AWS S3) |
 | Email | `nodemailer` + SMTP (transport simulasi bila SMTP kosong) |
+| Payment | Midtrans Snap (sandbox/production) atau mock lokal/CI |
 | Realtime | Server-Sent Events (`GET /events`) + Redis pub/sub opsional |
 | Keamanan | Helmet, CORS, throttler global |
-| Job terjadwal | `@nestjs/schedule` (pengingat jadwal/presensi, tagihan bulanan, ringkasan harian) |
+| Job terjadwal | `@nestjs/schedule` (pengingat jadwal/presensi, tagihan bulanan, ringkasan harian, kedaluwarsa & rekonsiliasi pembayaran) |
 
 ## Fitur per Peran
 
@@ -32,8 +33,8 @@ Kontrak API mengikuti tipe dan pemanggilan pada repo frontend PINTARA (`wali`, `
 - Jawaban atas usulan jadwal pengelola saat belum ada tutor yang cocok
 - Presensi: daftar menunggu validasi, riwayat, setujui, keberatan, ulasan sesi
 - Riwayat les per bulan dengan ringkasan per mapel
-- Tagihan SPP, detail tagihan, pembayaran (payment gateway simulasi), riwayat &
-  hasil pembayaran, unduh kuitansi
+- Tagihan SPP, detail tagihan, pembayaran (Midtrans Snap atau mock lokal),
+  riwayat & hasil pembayaran, unduh kuitansi
 - Notifikasi (baca satu / baca semua)
 - Ubah kontak akun & foto profil
 
@@ -94,7 +95,7 @@ src/
     mailer/              # MailerService (SMTP / transport simulasi)
     events/              # EventsService (registry SSE + Redis pub/sub)
   modules/
-    auth/ health/ shared/ events/
+    auth/ health/ shared/ events/ payments/
     wali/ tutor/ pengelola/ publik/
 scripts/smoke.mjs        # smoke test end-to-end (server harus aktif)
 tests/                   # suite e2e berbasis node:test
@@ -257,6 +258,18 @@ TEMPORARY_PASSWORD_LENGTH=10
 DEFAULT_PRICE_PER_SESSION=0  # Rp/sesi bila tabel tarif kosong
 BILLING_DUE_DAY=16           # tanggal jatuh tempo tagihan
 
+# Payment gateway: mock | midtrans
+# "mock" mempertahankan alur lama (langsung berhasil/kedaluwarsa) dan
+# dipakai untuk lokal/CI. Isi kredensial Midtrans untuk menguji sandbox.
+PAYMENT_PROVIDER=mock
+PAYMENT_EXPIRY_MINUTES=60
+MIDTRANS_SERVER_KEY=
+MIDTRANS_CLIENT_KEY=
+MIDTRANS_IS_PRODUCTION=false
+# Opsional; default mengikuti MIDTRANS_IS_PRODUCTION.
+MIDTRANS_SNAP_BASE_URL=
+MIDTRANS_API_BASE_URL=
+
 # SSE (temuan #51): interval ping detik
 SSE_PING_INTERVAL=25
 ```
@@ -264,6 +277,24 @@ SSE_PING_INTERVAL=25
 `CORS_ORIGIN` menerima beberapa origin dipisah koma. Default `.env.example`
 **dan** fallback di `config/env.ts` sama-sama menyertakan `5174` karena Vite
 otomatis pindah port bila `5173` terpakai (temuan #11).
+
+### Payment gateway
+
+Default `PAYMENT_PROVIDER=mock` membuat lokal, e2e, dan CI berjalan tanpa akun
+Midtrans. Untuk sandbox Midtrans:
+
+1. Isi `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, dan
+   `MIDTRANS_IS_PRODUCTION=false` di `.env`.
+2. Set `PAYMENT_PROVIDER=midtrans`, lalu restart server.
+3. Daftarkan webhook `https://<domain-publik>/publik/pembayaran/midtrans` di
+   dashboard Midtrans. Untuk lokal, gunakan ngrok/cloudflared.
+4. Bayar lewat Snap; status final diterima dari webhook, bukan dari respons
+   create charge.
+
+`Bill.paid` hanya bertambah setelah webhook `settlement`/`capture` yang
+signature-nya sah. Transaksi `menunggu` yang lewat `PAYMENT_EXPIRY_MINUTES`
+kedaluwarsa otomatis; job rekonsiliasi berjalan tiap 5 menit. Detail kontrak
+dan contoh payload ada di [`docs/API.md`](docs/API.md#371-webhook-midtrans).
 
 ### Perilaku Redis
 
@@ -418,7 +449,7 @@ di [`docs/BRUNO.md`](docs/BRUNO.md).
 - **Peran**: hanya `wali`, `tutor`, `pengelola` (lowercase). Tidak ada registrasi publik; akun dibuat lewat seed/operasional atau oleh pengelola. Satu-satunya endpoint publik non-auth adalah `POST /publik/konsultasi`.
 - **Jadwal & presensi**: jadwal rutin (`PairSession`) dimaterialisasi menjadi sesi les (`LessonSession`) untuk 8 minggu ke depan. Sesi lampau tidak dibuat ulang; sesi yang sudah memiliki presensi tidak dihapus saat jadwal diubah.
 - **Bentrok jadwal**: disimpan/ditolak jika tutor sudah mengajar pada hari dan jam yang beririsan (termasuk buffer 15 menit).
-- **Pembayaran**: gateway masih disimulasikan (`QRIS`, `Virtual Account BCA`, `GoPay`; status `berhasil`, `kedaluwarsa`, `gagal`; `simulateFailure: true`). Pembayaran manual pengelola masuk sebagai `source: "pengelola"` dengan nomor `TRX-YYYYMMDD-NNNN`, dan kuitansi dapat diunduh wali.
+- **Pembayaran**: `PAYMENT_PROVIDER=mock` (default) memakai alur lama (`QRIS`, `Virtual Account BCA`, `GoPay`; status `berhasil`, `kedaluwarsa`, `gagal`; `simulateFailure: true`). `PAYMENT_PROVIDER=midtrans` memakai Snap: transaksi `menunggu`, `bill.paid` baru bertambah setelah webhook `settlement`/`capture` yang signature-nya sah, dan satu tagihan hanya punya satu transaksi aktif. Pembayaran manual pengelola masuk sebagai `source: "pengelola"` dengan nomor `TRX-YYYYMMDD-NNNN`, dan kuitansi dapat diunduh wali.
 - **Honor**: dihitung dari sesi yang sudah difinalisasi pada bulan berjalan, memakai tarif tutor per mapel. Pembayaran honor bersifat cicilan (append-only). Tutor dapat melihat rincian dan mengonfirmasi honor sendiri.
 - **Tagihan bulanan**: `POST /pengelola/tagihan/terbitkan` (dan job tanggal 1) menghitung sesi terjadwal yang tidak batal × tarif jenjang; idempoten per siswa + periode.
 - **Data master**: tutor dan siswa tidak pernah dihapus, hanya dinonaktifkan. Penonaktifan ditolak `409 active_schedule` selama masih ada jadwal les aktif.

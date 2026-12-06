@@ -1,0 +1,37 @@
+meta {
+  name: 07 Webhook Sukses Ganda
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/publik/pembayaran/mock
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "orderId": "{{gwOrderId}}",
+    "amount": {{gwAmount}},
+    "status": "berhasil"
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("idempotent", function () {
+    expect(res.getBody().ignored).to.equal(true);
+    expect(res.getBody().status).to.equal("berhasil");
+  });
+}
+
+docs {
+  Midtrans dapat mengirim notifikasi yang sama lebih dari sekali. Transaksi final tidak boleh menambah `bill.paid` lagi.
+}

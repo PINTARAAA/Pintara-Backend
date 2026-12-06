@@ -1172,6 +1172,107 @@ r(EB, 5, '05 Wali Konfirmasi', {
 });
 
 /* ------------------------------------------------------------------------- */
+/* 60 Payment Gateway (Mock)                                                 */
+/* ------------------------------------------------------------------------- */
+const G = '60 Payment Gateway (Mock)';
+
+r(G, 1, '01 Ambil Tagihan untuk Uji Gateway', {
+  path: '/wali/tagihan', auth: 'wali',
+  script: `const b = res.getBody();
+const bill = b.priority || (b.others || [])[0];
+if (!bill) throw new Error("Seed tidak punya tagihan.");
+const remaining = bill.total - bill.paid;
+if (remaining <= 0) throw new Error("Tagihan sudah lunas. Jalankan npm run db:seed lalu ulangi.");
+bru.setVar("gwBillId", bill.id);
+bru.setVar("gwBillPaidBefore", String(bill.paid));
+bru.setVar("gwAmount", String(Math.min(1000, remaining)));`,
+  tests: ok(200) + `\ntest("variabel terisi", function () {\n  expect(bru.getVar("gwBillId")).to.be.a("string").and.not.empty;\n  expect(Number(bru.getVar("gwAmount"))).to.be.greaterThan(0);\n});`,
+  docs: 'Folder ini membutuhkan `PAYMENT_PROVIDER=mock` (default). Jalankan setelah **00 Bootstrap**, atau login wali lewat Bootstrap lebih dulu.',
+});
+
+r(G, 2, '02 Buat Pembayaran Menunggu', {
+  method: 'post', path: '/wali/tagihan/{{gwBillId}}/bayar', auth: 'wali',
+  body: { nominal: '@@RAW:{{gwAmount}}@@', simulatePending: true },
+  script: `const b = res.getBody();
+if (res.getStatus() === 200 && b.payment) {
+  bru.setVar("gwOrderId", b.payment.id);
+  bru.setVar("gwAmount", String(b.payment.amount));
+  bru.setVar("gwBillPaidBefore", String(b.bill.paid));
+}`,
+  tests: ok(200) + `\ntest("transaksi menunggu & tagihan belum berubah", function () {\n  const b = res.getBody();\n  expect(b.payment.status).to.equal("menunggu");\n  expect(b.payment.provider).to.equal("mock");\n  expect(b.payment.expiresAt).to.be.a("string");\n  expect(b.bill.paid).to.equal(Number(bru.getVar("gwBillPaidBefore")));\n});`,
+  docs: '`simulatePending` hanya berlaku di mock dan dipakai untuk menguji webhook. Pada Midtrans, transaksi memang selalu `menunggu` sampai dibayar.',
+});
+
+r(G, 3, '03 Cek Transaksi Masih Menunggu', {
+  path: '/wali/pembayaran/{{gwOrderId}}', auth: 'wali',
+  tests: ok(200) + `\ntest("status menunggu", function () {\n  expect(res.getBody().payment.status).to.equal("menunggu");\n});`,
+});
+
+r(G, 4, '04 Webhook Nominal Salah', {
+  method: 'post', path: '/publik/pembayaran/mock',
+  pre: `bru.setVar("gwWrongAmount", String(Number(bru.getVar("gwAmount")) + 1));`,
+  body: { orderId: '{{gwOrderId}}', amount: '@@RAW:{{gwWrongAmount}}@@', status: 'berhasil' },
+  tests: ok(200) + `\ntest("diabaikan karena nominal beda", function () {\n  expect(res.getBody().ignored).to.equal(true);\n  expect(res.getBody().reason).to.equal("amount_mismatch");\n});`,
+  docs: 'Nominal webhook wajib sama dengan nominal transaksi; jika tidak, status tidak berubah.',
+});
+
+r(G, 5, '05 Webhook Sukses', {
+  method: 'post', path: '/publik/pembayaran/mock',
+  body: { orderId: '{{gwOrderId}}', amount: '@@RAW:{{gwAmount}}@@', status: 'berhasil' },
+  tests: ok(200) + `\ntest("transaksi berhasil", function () {\n  expect(res.getBody().status).to.equal("berhasil");\n});`,
+});
+
+r(G, 6, '06 Verifikasi Tagihan Bertambah', {
+  path: '/wali/pembayaran/{{gwOrderId}}', auth: 'wali',
+  script: `const b = res.getBody();
+const remaining = b.bill.total - b.bill.paid;
+bru.setVar("gwBillPaidAfter", String(b.bill.paid));
+bru.setVar("gwAmount2", String(Math.min(500, remaining || 500)));`,
+  tests: ok(200) + `\ntest("berhasil & paid bertambah tepat sekali", function () {\n  const b = res.getBody();\n  expect(b.payment.status).to.equal("berhasil");\n  expect(b.bill.paid).to.equal(Number(bru.getVar("gwBillPaidBefore")) + Number(bru.getVar("gwAmount")));\n});`,
+});
+
+r(G, 7, '07 Webhook Sukses Ganda', {
+  method: 'post', path: '/publik/pembayaran/mock',
+  body: { orderId: '{{gwOrderId}}', amount: '@@RAW:{{gwAmount}}@@', status: 'berhasil' },
+  tests: ok(200) + `\ntest("idempotent", function () {\n  expect(res.getBody().ignored).to.equal(true);\n  expect(res.getBody().status).to.equal("berhasil");\n});`,
+  docs: 'Midtrans dapat mengirim notifikasi yang sama lebih dari sekali. Transaksi final tidak boleh menambah `bill.paid` lagi.',
+});
+
+r(G, 8, '08 Verifikasi Tidak Dobel', {
+  path: '/wali/pembayaran/{{gwOrderId}}', auth: 'wali',
+  tests: ok(200) + `\ntest("paid tidak berubah", function () {\n  expect(res.getBody().bill.paid).to.equal(Number(bru.getVar("gwBillPaidAfter")));\n});`,
+});
+
+r(G, 9, '09 Buat Transaksi Kedua', {
+  method: 'post', path: '/wali/tagihan/{{gwBillId}}/bayar', auth: 'wali',
+  body: { nominal: '@@RAW:{{gwAmount2}}@@', simulatePending: true },
+  script: `const b = res.getBody();
+if (res.getStatus() === 200 && b.payment) {
+  bru.setVar("gwOrderId2", b.payment.id);
+  bru.setVar("gwAmount2", String(b.payment.amount));
+}`,
+  tests: ok(200) + `\ntest("transaksi kedua menunggu", function () {\n  expect(res.getBody().payment.status).to.equal("menunggu");\n});`,
+});
+
+r(G, 10, '10 Webhook Kedaluwarsa', {
+  method: 'post', path: '/publik/pembayaran/mock',
+  body: { orderId: '{{gwOrderId2}}', amount: '@@RAW:{{gwAmount2}}@@', status: 'kedaluwarsa' },
+  tests: ok(200) + `\ntest("kedaluwarsa", function () {\n  expect(res.getBody().status).to.equal("kedaluwarsa");\n});`,
+});
+
+r(G, 11, '11 Pastikan Tagihan Tidak Berubah', {
+  path: '/wali/pembayaran/{{gwOrderId2}}', auth: 'wali',
+  tests: ok(200) + `\ntest("gagal tidak menambah paid", function () {\n  expect(res.getBody().payment.status).to.equal("kedaluwarsa");\n  expect(res.getBody().bill.paid).to.equal(Number(bru.getVar("gwBillPaidAfter")));\n});`,
+});
+
+r(G, 12, '12 Endpoint Midtrans Nonaktif di Mock', {
+  method: 'post', path: '/publik/pembayaran/midtrans',
+  body: { order_id: 'TRX-00000000-0000', status_code: '200', gross_amount: '1000.00', transaction_status: 'settlement', signature_key: '0'.repeat(128) },
+  tests: allow(401, 404),
+  docs: 'Dengan `PAYMENT_PROVIDER=mock`, endpoint Midtrans mengembalikan `404`. Setelah provider Midtrans aktif, signature palsu ditolak `401`.',
+});
+
+/* ------------------------------------------------------------------------- */
 /* 95 Manual                                                                 */
 /* ------------------------------------------------------------------------- */
 const M = '95 Manual';
