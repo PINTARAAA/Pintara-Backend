@@ -58,7 +58,8 @@ export class AccessService {
     const session = await this.prisma.lessonSession.findUnique({
       where: { id: sessionId },
       include: {
-        attendance: true,
+        // Temuan #27: bawa url dokumentasi agar detail/aksi wali bisa menautkan.
+        attendance: { include: { attachment: true } },
         pair: {
           include: {
             student: { include: { parent: true } },

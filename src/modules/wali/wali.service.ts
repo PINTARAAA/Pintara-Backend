@@ -1026,6 +1026,7 @@ export class WaliService {
     }
     const updated = await this.prisma.attendanceRecord.update({
       where: { id: session.attendance.id },
+      include: { attachment: true },
       data: { validation: 'sudah_divalidasi', validatedAt: new Date() },
     });
     await this.notifications.create(session.pair.tutor.userId, {
@@ -1053,6 +1054,7 @@ export class WaliService {
     }
     const updated = await this.prisma.attendanceRecord.update({
       where: { id: session.attendance.id },
+      include: { attachment: true },
       data: {
         validation: 'keberatan',
         objectionReason: dto.reason.trim(),
@@ -1118,6 +1120,7 @@ export class WaliService {
     }
     const updated = await this.prisma.attendanceRecord.update({
       where: { id: session.attendance.id },
+      include: { attachment: true },
       data: {
         reviewRating: dto.rating,
         reviewComment: dto.comment?.trim() || null,
