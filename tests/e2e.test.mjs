@@ -1748,6 +1748,89 @@ describe('Temuan Fase 4', () => {
     assert.equal(submitted.status, 200, JSON.stringify(submitted.json));
     hasKeys(submitted.json.record.attachment, ['name', 'size', 'url']);
     assert.equal(submitted.json.record.attachment.url, uploaded.json.url);
+
+    // Sesi `toFill` seed hanya milik Rizky/Dimas; pakai akun wali pemiliknya
+    // agar URL dokumentasi ikut teruji dari sisi wali.
+    const parentUsername =
+      session.student?.name === 'Rizky Ananda'
+        ? 'dewi.ananda'
+        : session.student?.name === 'Dimas Pratama'
+          ? 'arif.pratama'
+          : 'sari.wulandari';
+    const parent =
+      parentUsername === 'sari.wulandari'
+        ? state.wali
+        : await login(parentUsername);
+
+    const detail = await api(`/wali/presensi/${session.id}`, {
+      token: parent.token,
+    });
+    assert.equal(detail.status, 200, JSON.stringify(detail.json));
+    hasKeys(detail.json.attachment, ['name', 'size', 'url']);
+    assert.equal(detail.json.attachment.url, uploaded.json.url);
+    assert.deepEqual(detail.json.attachments, [uploaded.json.name]);
+
+    const list = await api('/wali/presensi', { token: parent.token });
+    assert.equal(list.status, 200, JSON.stringify(list.json));
+    const listed = [...(list.json.pending ?? []), ...(list.json.history ?? [])].find(
+      (item) => item.id === session.id,
+    );
+    assert.ok(listed, 'sesi dengan dokumentasi tidak muncul di daftar presensi wali');
+    assert.equal(listed.attachment.url, uploaded.json.url);
+
+    const objection = await api(`/wali/presensi/${session.id}/keberatan`, {
+      method: 'POST',
+      token: parent.token,
+      body: { reason: 'Uji dokumentasi keberatan (e2e).' },
+    });
+    assert.equal(objection.status, 200, JSON.stringify(objection.json));
+    assert.equal(objection.json.attachment.url, uploaded.json.url);
+
+    // Pengelola melihat dokumentasi yang sama saat meninjau keberatan.
+    const month = jakartaMonth(session.start);
+    const pengelolaList = await api(`/pengelola/presensi?bulan=${month}`, {
+      token: state.pengelola.token,
+    });
+    assert.equal(pengelolaList.status, 200, JSON.stringify(pengelolaList.json));
+    const row = (pengelolaList.json.objections ?? []).find(
+      (item) => item.id === session.id,
+    );
+    assert.ok(row, 'sesi keberatan baru tidak muncul di rekap pengelola');
+    assert.equal(row.record.attachment.url, uploaded.json.url);
+
+    const pengelolaDetail = await api(
+      `/pengelola/presensi/${session.id}/keberatan`,
+      { token: state.pengelola.token },
+    );
+    assert.equal(
+      pengelolaDetail.status,
+      200,
+      JSON.stringify(pengelolaDetail.json),
+    );
+    assert.equal(
+      pengelolaDetail.json.record.attachment.url,
+      uploaded.json.url,
+    );
+
+    const reviewed = await api(`/pengelola/presensi/${session.id}/keberatan`, {
+      method: 'POST',
+      token: state.pengelola.token,
+      body: { corrected: false, note: 'Dokumentasi sesuai (e2e).' },
+    });
+    assert.equal(reviewed.status, 200, JSON.stringify(reviewed.json));
+    assert.equal(reviewed.json.record.attachment.url, uploaded.json.url);
+
+    // Record lama tanpa relasi `File` tetap punya nama/ukuran, tanpa url.
+    const legacyList = await api('/wali/presensi', { token: state.wali.token });
+    assert.equal(legacyList.status, 200);
+    const legacy = [
+      ...(legacyList.json.pending ?? []),
+      ...(legacyList.json.history ?? []),
+    ].find((item) => item.attachments?.includes('foto_sesi_ipa.jpg'));
+    assert.ok(legacy, 'seed record dokumentasi lama tidak ditemukan');
+    assert.equal(legacy.attachment.name, 'foto_sesi_ipa.jpg');
+    assert.equal(legacy.attachment.size, 1_200_000);
+    assert.equal(legacy.attachment.url, undefined);
   });
 
   it('#29 detail sesi tanpa presensi -> 404, bukan data default', async () => {
