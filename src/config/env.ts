@@ -54,5 +54,21 @@ export const env = {
   billingDueDay: Number(process.env.BILLING_DUE_DAY ?? 16),
   // Temuan #51: interval ping SSE agar koneksi tidak diputus proxy.
   ssePingIntervalMs: Number(process.env.SSE_PING_INTERVAL ?? 25) * 1000,
+  // Reverse geocoding koordinat -> alamat/distrik/kota lewat Nominatim (OSM).
+  // Tanpa URL/User-Agent, fitur dinonaktifkan dan data disimpan apa adanya.
+  geocoding: {
+    url: process.env.NOMINATIM_URL ?? 'https://nominatim.openstreetmap.org',
+    userAgent: process.env.NOMINATIM_USER_AGENT ?? '',
+    email: process.env.NOMINATIM_EMAIL ?? '',
+    timeoutMs: Number(process.env.GEOCODING_TIMEOUT_MS ?? 5000),
+    cacheTtlSeconds: Number(
+      process.env.GEOCODING_CACHE_TTL_SECONDS ?? 2592000,
+    ),
+    // Pencarian alamat (forward geocoding).
+    countryCodes: process.env.NOMINATIM_COUNTRY_CODES ?? 'id',
+    viewbox: process.env.NOMINATIM_VIEWBOX ?? '',
+    bounded: (process.env.NOMINATIM_BOUNDED ?? 'false') === 'true',
+    searchLimit: Number(process.env.GEOCODING_SEARCH_LIMIT ?? 5),
+  },
   isProduction: process.env.NODE_ENV === 'production',
 };

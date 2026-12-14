@@ -51,6 +51,9 @@ export class TutorChangeDto {
 export class TutorAccountDto {
   @IsString() @IsOptional() whatsapp?: string;
   @IsEmail() @IsOptional() email?: string;
+  @IsString() @IsOptional() address?: string;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-90) @Max(90) lat?: number;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-180) @Max(180) lng?: number;
 }
 
 /** Temuan #48: hari/jam/mapel/jenjang yang bersedia diajar. */

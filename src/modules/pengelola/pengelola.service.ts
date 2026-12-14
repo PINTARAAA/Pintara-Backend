@@ -9,6 +9,7 @@ import { OffersService } from '../shared/offers.service';
 import { CredentialsService } from '../shared/credentials.service';
 import { BillingService, TariffInput } from '../shared/billing.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
+import { GeocodingService } from '../../infrastructure/geocoding/geocoding.service';
 import { ReportsService } from './reports.service';
 import { ApiException } from '../../common/errors';
 import { withSequentialNumber } from '../../common/sequential-number';
@@ -25,7 +26,6 @@ import {
   billPaid,
   billStatus,
   billTotal,
-  deriveDistrict,
   gradeLabel,
   linkedStudent,
   paymentMethodOut,
@@ -78,6 +78,7 @@ import {
   SendOfferDto,
   SettingInputDto,
   StatusDto,
+  StudentLocationDto,
   TutorInputDto,
 } from './pengelola.dto';
 
@@ -97,6 +98,7 @@ export class PengelolaService {
     private readonly offerService: OffersService,
     private readonly credentials: CredentialsService,
     private readonly billing: BillingService,
+    private readonly geocoding: GeocodingService,
   ) {}
 
   private registrationInclude = {
@@ -345,6 +347,10 @@ export class PengelolaService {
       level: registration.level,
       school: registration.school,
       address: registration.address,
+      district: registration.district,
+      city: registration.city,
+      lat: registration.lat,
+      lng: registration.lng,
     };
     if (studentId) {
       // BUG-23: data pendaftaran yang dikoreksi pengelola harus ikut masuk ke
@@ -418,7 +424,22 @@ export class PengelolaService {
       data.level = level;
     }
     if (dto.school !== undefined) data.school = dto.school;
-    if (dto.address !== undefined) data.address = dto.address;
+    if (
+      dto.address !== undefined ||
+      dto.lat !== undefined ||
+      dto.lng !== undefined
+    ) {
+      const location = await this.geocoding.resolve({
+        lat: dto.lat,
+        lng: dto.lng,
+        address: dto.address,
+      });
+      if (location.address !== undefined) data.address = location.address;
+      if (location.district !== undefined) data.district = location.district;
+      if (location.city !== undefined) data.city = location.city;
+      if (location.lat !== undefined) data.lat = location.lat;
+      if (location.lng !== undefined) data.lng = location.lng;
+    }
     if (dto.parentName !== undefined) {
       data.parentName = dto.parentName.trim();
     }
@@ -454,6 +475,10 @@ export class PengelolaService {
             level: saved.level,
             school: saved.school,
             address: saved.address,
+            district: saved.district,
+            city: saved.city,
+            lat: saved.lat,
+            lng: saved.lng,
           },
         });
       }
@@ -948,6 +973,10 @@ export class PengelolaService {
                   level: registration.level,
                   school: registration.school,
                   address: registration.address,
+                  district: registration.district,
+                  city: registration.city,
+                  lat: registration.lat,
+                  lng: registration.lng,
                 },
               })
             ).id
@@ -2074,6 +2103,7 @@ export class PengelolaService {
     query?: string;
     subject?: string;
     district?: string;
+    city?: string;
     status?: string;
   }) {
     const rows = await this.prisma.tutorProfile.findMany({
@@ -2083,11 +2113,11 @@ export class PengelolaService {
     const q = filter.query?.trim().toLowerCase();
     const filtered = rows.filter((tutor) => {
       const name = tutor.user?.name ?? '';
-      const district = tutor.district ?? deriveDistrict(tutor.address);
       return (
         (!q || name.toLowerCase().includes(q)) &&
         (!filter.subject || tutor.subjects.includes(filter.subject)) &&
-        (!filter.district || district === filter.district) &&
+        (!filter.district || tutor.district === filter.district) &&
+        (!filter.city || tutor.city === filter.city) &&
         (!filter.status || accountStatus(tutor.isActive) === filter.status)
       );
     });
@@ -2119,6 +2149,11 @@ export class PengelolaService {
     );
     // Temuan #36: password acak sementara, dikirim setelah akun tersimpan.
     const passwordHash = await bcrypt.hash(this.credentials.generatePassword(), 10);
+    const location = await this.geocoding.resolve({
+      lat: dto.lat,
+      lng: dto.lng,
+      address: dto.address,
+    });
     const tutor = await this.prisma.tutorProfile.create({
       data: {
         shortName: shortNameOf(name),
@@ -2130,8 +2165,11 @@ export class PengelolaService {
         availableFrom: dto.from,
         availableUntil: dto.until,
         ratePerSession: dto.rate,
-        address: dto.address,
-        district: deriveDistrict(dto.address),
+        address: location.address,
+        district: location.district,
+        city: location.city,
+        lat: location.lat,
+        lng: location.lng,
         user: {
           create: {
             name,
@@ -2162,6 +2200,11 @@ export class PengelolaService {
     const name = normalizeKak(dto.name);
     const email = dto.email?.trim().toLowerCase() || null;
     if (email) await this.assertUniqueAccount(email, undefined, existing.userId);
+    const location = await this.geocoding.resolve({
+      lat: dto.lat,
+      lng: dto.lng,
+      address: dto.address,
+    });
     const tutor = await this.prisma.tutorProfile.update({
       where: { id },
       data: {
@@ -2174,8 +2217,11 @@ export class PengelolaService {
         availableFrom: dto.from,
         availableUntil: dto.until,
         ratePerSession: dto.rate,
-        address: dto.address,
-        district: deriveDistrict(dto.address),
+        address: location.address,
+        district: location.district,
+        city: location.city,
+        lat: location.lat,
+        lng: location.lng,
         user: {
           update: {
             name,
@@ -2240,6 +2286,7 @@ export class PengelolaService {
     query?: string;
     subject?: string;
     district?: string;
+    city?: string;
     status?: string;
   }) {
     const rows = await this.prisma.student.findMany({
@@ -2253,14 +2300,14 @@ export class PengelolaService {
     });
     const q = filter.query?.trim().toLowerCase();
     const filtered = rows.filter((student) => {
-      const district = student.district ?? deriveDistrict(student.address);
       const haystack = [student.name, student.parent?.name ?? '']
         .join(' ')
         .toLowerCase();
       return (
         (!q || haystack.includes(q)) &&
         (!filter.subject || student.subjects.includes(filter.subject)) &&
-        (!filter.district || district === filter.district) &&
+        (!filter.district || student.district === filter.district) &&
+        (!filter.city || student.city === filter.city) &&
         (!filter.status || accountStatus(student.isActive) === filter.status)
       );
     });
@@ -2310,6 +2357,32 @@ export class PengelolaService {
       data: {
         isActive: active,
         endedAt: active ? null : new Date(),
+      },
+    });
+    return this.student(id);
+  }
+
+  /** Perbarui lokasi murid: alamat teks dan/atau koordinat peta. */
+  async setStudentLocation(id: string, dto: StudentLocationDto) {
+    const student = await this.prisma.student.findUnique({ where: { id } });
+    if (!student) throw ApiException.notFound('Siswa tidak ditemukan');
+    const location = await this.geocoding.resolve({
+      lat: dto.lat,
+      lng: dto.lng,
+      address: dto.address,
+    });
+    await this.prisma.student.update({
+      where: { id },
+      data: {
+        ...(location.address !== undefined
+          ? { address: location.address || null }
+          : {}),
+        ...(location.district !== undefined
+          ? { district: location.district }
+          : {}),
+        ...(location.city !== undefined ? { city: location.city } : {}),
+        ...(location.lat !== undefined ? { lat: location.lat } : {}),
+        ...(location.lng !== undefined ? { lng: location.lng } : {}),
       },
     });
     return this.student(id);
@@ -2371,6 +2444,11 @@ export class PengelolaService {
     await this.assertUniqueAccount(email, username);
     const passwordHash = await bcrypt.hash(this.credentials.generatePassword(), 10);
     const name = dto.name.trim();
+    const location = await this.geocoding.resolve({
+      lat: dto.lat,
+      lng: dto.lng,
+      address: dto.address,
+    });
     const user = await this.prisma.user.create({
       data: {
         role: dto.role,
@@ -2378,6 +2456,11 @@ export class PengelolaService {
         email,
         username,
         whatsapp: dto.phone ?? null,
+        address: location.address ?? null,
+        district: location.district ?? null,
+        city: location.city ?? null,
+        lat: location.lat ?? null,
+        lng: location.lng ?? null,
         passwordHash,
       },
     });
@@ -2396,6 +2479,11 @@ export class PengelolaService {
           subjects: [],
           levels: [],
           days: [],
+          address: location.address ?? null,
+          district: location.district ?? null,
+          city: location.city ?? null,
+          lat: location.lat ?? null,
+          lng: location.lng ?? null,
         },
       });
     }
@@ -2411,6 +2499,17 @@ export class PengelolaService {
     const username = dto.username.trim().toLowerCase();
     await this.assertUniqueAccount(email, username, id);
     const name = dto.name.trim();
+    const touchesLocation =
+      dto.address !== undefined ||
+      dto.lat !== undefined ||
+      dto.lng !== undefined;
+    const location = touchesLocation
+      ? await this.geocoding.resolve({
+          lat: dto.lat,
+          lng: dto.lng,
+          address: dto.address,
+        })
+      : {};
     await this.prisma.user.update({
       where: { id },
       data: {
@@ -2420,6 +2519,15 @@ export class PengelolaService {
         email,
         username,
         whatsapp: dto.phone ?? null,
+        ...(location.address !== undefined
+          ? { address: location.address || null }
+          : {}),
+        ...(location.district !== undefined
+          ? { district: location.district }
+          : {}),
+        ...(location.city !== undefined ? { city: location.city } : {}),
+        ...(location.lat !== undefined ? { lat: location.lat } : {}),
+        ...(location.lng !== undefined ? { lng: location.lng } : {}),
       },
     });
     if (dto.role === 'wali' && dto.studentIds?.length) {
@@ -2431,7 +2539,19 @@ export class PengelolaService {
     if (user.role === 'tutor' || dto.role === 'tutor') {
       await this.prisma.tutorProfile.updateMany({
         where: { userId: id },
-        data: { shortName: shortNameOf(name), initials: initials(name) },
+        data: {
+          shortName: shortNameOf(name),
+          initials: initials(name),
+          ...(location.address !== undefined
+            ? { address: location.address || null }
+            : {}),
+          ...(location.district !== undefined
+            ? { district: location.district }
+            : {}),
+          ...(location.city !== undefined ? { city: location.city } : {}),
+          ...(location.lat !== undefined ? { lat: location.lat } : {}),
+          ...(location.lng !== undefined ? { lng: location.lng } : {}),
+        },
       });
     }
     return this.account(id);

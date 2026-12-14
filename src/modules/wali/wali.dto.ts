@@ -1,3 +1,4 @@
+import { Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -21,6 +22,8 @@ export class PendaftaranDto {
   @IsString() @MinLength(1) grade!: string;
   @IsString() @MinLength(1) school!: string;
   @IsString() @MinLength(1) address!: string;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-90) @Max(90) lat?: number;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-180) @Max(180) lng?: number;
   @IsArray() @IsString({ each: true }) subjects!: string[];
   @IsString() @MinLength(1) frequency!: string;
   @IsString() @IsOptional() notes?: string;
@@ -54,6 +57,9 @@ export class PayBillDto {
 export class WaliAccountDto {
   @IsString() @IsOptional() whatsapp?: string;
   @IsEmail() @IsOptional() email?: string;
+  @IsString() @IsOptional() address?: string;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-90) @Max(90) lat?: number;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-180) @Max(180) lng?: number;
 }
 
 /** Temuan #45: usulan jadwal dari pengelola / jawaban wali. */

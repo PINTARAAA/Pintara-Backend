@@ -112,6 +112,8 @@ export class RegistrationEditDto {
   @IsString() @IsOptional() grade?: string;
   @IsString() @IsOptional() school?: string;
   @IsString() @IsOptional() address?: string;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-90) @Max(90) lat?: number;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-180) @Max(180) lng?: number;
   @IsString() @IsOptional() parentName?: string;
   // Temuan #17: sapaan boleh diperbaiki manual, tidak ditebak dari nama.
   @IsString() @IsOptional() parentSalutation?: string;
@@ -139,6 +141,8 @@ export class TutorInputDto {
   @IsString() @MinLength(1) from!: string;
   @IsString() @MinLength(1) until!: string;
   @IsString() @IsOptional() address?: string;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-90) @Max(90) lat?: number;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-180) @Max(180) lng?: number;
   @Type(() => Number) @IsNumber() @Min(0) rate!: number;
 }
 
@@ -148,7 +152,18 @@ export class AccountInputDto {
   @IsString() @MinLength(1) email!: string;
   @IsString() @MinLength(1) username!: string;
   @IsString() @IsOptional() phone?: string;
+  // Lokasi akun (wali/pengelola/admin). Tutor punya lokasi di profil tutor.
+  @IsString() @IsOptional() address?: string;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-90) @Max(90) lat?: number;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-180) @Max(180) lng?: number;
   @IsArray() @IsString({ each: true }) @IsOptional() studentIds?: string[];
+}
+
+/** Lokasi murid diperbarui pengelola (alamat teks + koordinat peta). */
+export class StudentLocationDto {
+  @IsString() @IsOptional() address?: string;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-90) @Max(90) lat?: number;
+  @Type(() => Number) @IsNumber() @IsOptional() @Min(-180) @Max(180) lng?: number;
 }
 
 export class LinkStudentsDto {

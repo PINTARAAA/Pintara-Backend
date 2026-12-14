@@ -10,6 +10,7 @@ import { RedisThrottlerStorage } from './infrastructure/redis/redis-throttler.st
 import { StorageModule } from './infrastructure/storage/storage.module';
 import { MailerModule } from './infrastructure/mailer/mailer.module';
 import { EventsModule } from './infrastructure/events/events.module';
+import { GeocodingModule } from './infrastructure/geocoding/geocoding.module';
 import { SharedModule } from './modules/shared/shared.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { HealthModule } from './modules/health/health.module';
@@ -18,6 +19,7 @@ import { TutorModule } from './modules/tutor/tutor.module';
 import { PengelolaModule } from './modules/pengelola/pengelola.module';
 import { EventsFeatureModule } from './modules/events/events.module';
 import { PublikModule } from './modules/publik/publik.module';
+import { LokasiModule } from './modules/lokasi/lokasi.module';
 
 @Module({
   imports: [
@@ -50,6 +52,7 @@ import { PublikModule } from './modules/publik/publik.module';
     StorageModule,
     MailerModule,
     EventsModule,
+    GeocodingModule,
     SharedModule,
     AuthModule,
     HealthModule,
@@ -58,6 +61,7 @@ import { PublikModule } from './modules/publik/publik.module';
     PengelolaModule,
     EventsFeatureModule,
     PublikModule,
+    LokasiModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

@@ -13,6 +13,8 @@ const FIELD_LABELS: Record<string, string> = {
   phone: 'Nomor HP',
   whatsapp: 'Nomor WhatsApp',
   address: 'Alamat',
+  lat: 'Lintang (lat)',
+  lng: 'Bujur (lng)',
   school: 'Sekolah',
   grade: 'Kelas',
   level: 'Jenjang',

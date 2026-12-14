@@ -10,6 +10,7 @@ import {
   serializeChangeRequest,
   serializeTutorSession,
 } from '../shared/serializers';
+import { GeocodingService } from '../../infrastructure/geocoding/geocoding.service';
 import { ApiException } from '../../common/errors';
 import {
   addDays,
@@ -42,6 +43,7 @@ export class TutorService {
     private readonly storage: StorageService,
     private readonly offers: OffersService,
     private readonly honor: HonorService,
+    private readonly geocoding: GeocodingService,
   ) {}
 
   private lessonInclude = {
@@ -191,6 +193,11 @@ export class TutorService {
       // Temuan #48/#52: kontak dan foto bisa diubah sendiri.
       whatsapp: tutor.user.whatsapp ?? '',
       username: tutor.user.username ?? '',
+      address: tutor.address ?? '',
+      district: tutor.district ?? '',
+      city: tutor.city ?? '',
+      lat: tutor.lat ?? null,
+      lng: tutor.lng ?? null,
       avatarUrl: tutor.user.avatarUrl ?? null,
       availability: {
         days: tutor.days,
@@ -765,7 +772,13 @@ export class TutorService {
   /** Perbarui kontak tutor; email harus tetap unik untuk login & kredensial. */
   async updateAccount(
     userId: string,
-    dto: { whatsapp?: string; email?: string },
+    dto: {
+      whatsapp?: string;
+      email?: string;
+      address?: string;
+      lat?: number;
+      lng?: number;
+    },
   ) {
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw ApiException.unauthorized('Akun tidak ditemukan');
@@ -789,6 +802,31 @@ export class TutorService {
         ...(email ? { email } : {}),
       },
     });
+    if (
+      dto.address !== undefined ||
+      dto.lat !== undefined ||
+      dto.lng !== undefined
+    ) {
+      const location = await this.geocoding.resolve({
+        lat: dto.lat,
+        lng: dto.lng,
+        address: dto.address,
+      });
+      await this.prisma.tutorProfile.updateMany({
+        where: { userId },
+        data: {
+          ...(location.address !== undefined
+            ? { address: location.address || null }
+            : {}),
+          ...(location.district !== undefined
+            ? { district: location.district }
+            : {}),
+          ...(location.city !== undefined ? { city: location.city } : {}),
+          ...(location.lat !== undefined ? { lat: location.lat } : {}),
+          ...(location.lng !== undefined ? { lng: location.lng } : {}),
+        },
+      });
+    }
     return this.account(userId);
   }
 

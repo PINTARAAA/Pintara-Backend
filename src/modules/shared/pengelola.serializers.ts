@@ -7,14 +7,6 @@ import { monthStart } from '../../common/utils';
  * data-master, manajemen-akun, dan keuangan. Tidak ada pembungkus tambahan.
  */
 
-export const DISTRICTS = [
-  'Arosbaya',
-  'Bangkalan',
-  'Burneh',
-  'Kamal',
-  'Socah',
-] as const;
-
 export const accountStatus = (isActive: boolean) =>
   isActive ? 'aktif' : 'nonaktif';
 
@@ -26,14 +18,6 @@ export const paymentMethodOut = (method?: string | null) => {
   if (method === 'Virtual Account BCA' || method === 'VA BCA') return 'VA BCA';
   return method ?? '';
 };
-
-export function deriveDistrict(address?: string | null): string {
-  if (!address) return 'Bangkalan';
-  const found = DISTRICTS.find((district) =>
-    address.toLowerCase().includes(district.toLowerCase()),
-  );
-  return found ?? 'Bangkalan';
-}
 
 export function tutorStats(tutor: any) {
   const pairs: any[] = tutor?.pairs ?? [];
@@ -63,7 +47,10 @@ export function serializeTutor(tutor: any) {
     from: tutor.availableFrom ?? '15.00',
     until: tutor.availableUntil ?? '21.00',
     address: tutor.address ?? '',
-    district: tutor.district ?? deriveDistrict(tutor.address),
+    district: tutor.district ?? '',
+    city: tutor.city ?? '',
+    lat: tutor.lat ?? null,
+    lng: tutor.lng ?? null,
     rate: tutor.ratePerSession ?? null,
     pickup: pickupMethod(tutor.honorMethod),
     joinedAt: tutor.user?.createdAt ?? tutor.createdAt,
@@ -81,7 +68,10 @@ export function serializeTutorRow(tutor: any) {
     avatarUrl: tutor.user?.avatarUrl ?? null,
     subjects: tutor.subjects ?? [],
     levels: tutor.levels ?? [],
-    district: tutor.district ?? deriveDistrict(tutor.address),
+    district: tutor.district ?? '',
+    city: tutor.city ?? '',
+    lat: tutor.lat ?? null,
+    lng: tutor.lng ?? null,
     rate: tutor.ratePerSession ?? null,
     status: accountStatus(tutor.isActive),
   };
@@ -107,7 +97,10 @@ export function serializeStudent(student: any) {
     grade: gradeLabel(student.grade, student.level),
     school: student.school ?? '',
     address: student.address ?? '',
-    district: student.district ?? deriveDistrict(student.address),
+    district: student.district ?? '',
+    city: student.city ?? '',
+    lat: student.lat ?? null,
+    lng: student.lng ?? null,
     subjects: student.subjects ?? [],
     needs: student.needs ?? '',
     guardian: {
@@ -138,6 +131,8 @@ export function serializeStudentRow(student: any) {
     name: student.name,
     grade: gradeLabel(student.grade, student.level),
     subjects: student.subjects ?? [],
+    ...(student.lat != null ? { lat: student.lat } : {}),
+    ...(student.lng != null ? { lng: student.lng } : {}),
     status: accountStatus(student.isActive),
     ...(student.endedAt ? { endedAt: student.endedAt } : {}),
     tutorNames,
@@ -170,6 +165,11 @@ export function serializeAccount(user: any, studentIds: string[]) {
     avatarUrl: user.avatarUrl ?? null,
     username: user.username,
     phone: user.whatsapp ?? '',
+    address: user.address ?? '',
+    district: user.district ?? '',
+    city: user.city ?? '',
+    lat: user.lat ?? null,
+    lng: user.lng ?? null,
     createdAt: user.createdAt,
     lastLoginAt: user.lastLoginAt ?? null,
     status: accountStatus(user.isActive),

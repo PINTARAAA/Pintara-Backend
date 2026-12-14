@@ -4,6 +4,7 @@ import { PrismaService } from '../../infrastructure/prisma/prisma.service';
 import { AccessService } from '../shared/access.service';
 import { NotificationsService } from '../shared/notifications.service';
 import { SettingsService } from '../shared/settings.service';
+import { GeocodingService } from '../../infrastructure/geocoding/geocoding.service';
 import {
   serializeAttendanceSession,
   serializeBill,
@@ -46,6 +47,7 @@ export class WaliService {
     private readonly access: AccessService,
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
+    private readonly geocoding: GeocodingService,
   ) {}
 
   private lessonInclude = {
@@ -226,6 +228,11 @@ export class WaliService {
       email: user?.email ?? '',
       whatsapp: user?.whatsapp ?? '',
       username: user?.username ?? '',
+      address: user?.address ?? '',
+      district: user?.district ?? '',
+      city: user?.city ?? '',
+      lat: user?.lat ?? null,
+      lng: user?.lng ?? null,
       // Temuan #52: avatar pada layar Akun.
       avatarUrl: user?.avatarUrl ?? null,
       students: students.map((student) => ({
@@ -259,6 +266,11 @@ export class WaliService {
         );
       }
     }
+    const location = await this.geocoding.resolve({
+      lat: dto.lat,
+      lng: dto.lng,
+      address: dto.address,
+    });
     await this.prisma.user.update({
       where: { id: userId },
       data: {
@@ -266,6 +278,15 @@ export class WaliService {
           ? { whatsapp: dto.whatsapp.trim() || null }
           : {}),
         ...(email ? { email } : {}),
+        ...(location.address !== undefined
+          ? { address: location.address || null }
+          : {}),
+        ...(location.district !== undefined
+          ? { district: location.district }
+          : {}),
+        ...(location.city !== undefined ? { city: location.city } : {}),
+        ...(location.lat !== undefined ? { lat: location.lat } : {}),
+        ...(location.lng !== undefined ? { lng: location.lng } : {}),
       },
     });
     return this.account(userId);
@@ -561,6 +582,13 @@ export class WaliService {
       null;
 
     const [grade, level] = parseGrade(dto.grade);
+    // Alamat yang diketik wali diutamakan; district/city diisi dari geocoding
+    // bila koordinat dikirim.
+    const location = await this.geocoding.resolve({
+      lat: dto.lat,
+      lng: dto.lng,
+      address: dto.address,
+    });
     let student = await this.prisma.student.findFirst({
       where: {
         parentId: userId,
@@ -575,7 +603,11 @@ export class WaliService {
           grade,
           level,
           school: dto.school,
-          address: dto.address,
+          address: location.address,
+          district: location.district,
+          city: location.city,
+          lat: location.lat,
+          lng: location.lng,
           ...(knownSalutation ? { salutation: knownSalutation } : {}),
         },
       });
@@ -587,7 +619,11 @@ export class WaliService {
           grade,
           level,
           school: dto.school,
-          address: dto.address,
+          address: location.address,
+          district: location.district,
+          city: location.city,
+          lat: location.lat,
+          lng: location.lng,
           ...(knownSalutation ? { salutation: knownSalutation } : {}),
         },
       });
@@ -607,7 +643,11 @@ export class WaliService {
         grade,
         level,
         school: dto.school,
-        address: dto.address,
+        address: location.address,
+        district: location.district,
+        city: location.city,
+        lat: location.lat,
+        lng: location.lng,
         parentName: dto.parentName,
         // Temuan #17: pakai sapaan dari profil siswa/wali yang sudah tersimpan
         // agar "Yuni Lestari" tidak ditebak "Bapak".

@@ -20,6 +20,12 @@ model User {
   passwordHash String
   role         String // wali | tutor | pengelola
   whatsapp     String?
+  // Lokasi akun (wali, pengelola/admin). Tutor memakai TutorProfile.
+  address      String?
+  district     String?
+  city         String?
+  lat          Float?
+  lng          Float?
   isActive     Boolean  @default(true)
   avatarUrl    String?
   // Temuan #52: simpan referensi berkas agar foto lama bisa dihapus saat
@@ -60,6 +66,9 @@ model Student {
   school    String?
   address   String?
   district  String?
+  city      String?
+  lat       Float?
+  lng       Float?
   subjects  String[]  @default([])
   needs     String?
   gender    String?
@@ -99,6 +108,7 @@ model TutorProfile {
   honorMethodNote   String?
   address           String?
   district          String?
+  city              String?
   lat               Float?
   lng               Float?
   defaultDistanceKm Float    @default(3)
@@ -128,6 +138,10 @@ model Registration {
   level              String
   school             String?
   address            String?
+  district           String?
+  city               String?
+  lat                Float?
+  lng                Float?
   parentName         String
   parentSalutation   String?
   parentWhatsapp     String?

@@ -39,6 +39,7 @@ import {
   SettingInputDto,
   StatusDto,
   StopDecisionDto,
+  StudentLocationDto,
   TutorInputDto,
 } from './pengelola.dto';
 
@@ -313,9 +314,10 @@ export class PengelolaController {
     @Query('query') query?: string,
     @Query('subject') subject?: string,
     @Query('district') district?: string,
+    @Query('city') city?: string,
     @Query('status') status?: string,
   ) {
-    return this.pengelola.tutors({ query, subject, district, status });
+    return this.pengelola.tutors({ query, subject, district, city, status });
   }
 
   @Post('tutor')
@@ -354,9 +356,10 @@ export class PengelolaController {
     @Query('query') query?: string,
     @Query('subject') subject?: string,
     @Query('district') district?: string,
+    @Query('city') city?: string,
     @Query('status') status?: string,
   ) {
-    return this.pengelola.students({ query, subject, district, status });
+    return this.pengelola.students({ query, subject, district, city, status });
   }
 
   @Get('siswa/:id')
@@ -367,6 +370,11 @@ export class PengelolaController {
   @Patch('siswa/:id/status')
   setStudentStatus(@Param('id') id: string, @Body() dto: StatusDto) {
     return this.pengelola.setStudentStatus(id, dto.status);
+  }
+
+  @Patch('siswa/:id/lokasi')
+  setStudentLocation(@Param('id') id: string, @Body() dto: StudentLocationDto) {
+    return this.pengelola.setStudentLocation(id, dto);
   }
 
   // ---------- Manajemen Akun ----------

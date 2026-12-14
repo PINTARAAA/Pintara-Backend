@@ -366,8 +366,9 @@ jumlah "lewat jatuh tempo" tidak lagi ditulis di `description` (temuan #40c).
 ```
 
 `PUT /wali/akun` (temuan #48) — body `{ "whatsapp": "0812-3456-7890", "email":
-"sari@contoh.id" }`; keduanya opsional. **200** → bentuk `GET /wali/akun`
-terbaru. Email duplikat → `409 duplicate_field` dengan `details.field = "email"`.
+"sari@contoh.id", "address": "Jl. Trunojoyo No. 12", "lat": -7.1566, "lng":
+112.7286 }`; semua opsional. **200** → bentuk `GET /wali/akun` terbaru. Email
+duplikat → `409 duplicate_field` dengan `details.field = "email"`.
 
 ### 3.3 Pendaftaran Siswa Baru
 
@@ -389,6 +390,8 @@ terbaru. Email duplikat → `409 duplicate_field` dengan `details.field = "email
   "grade": "8",
   "school": "SMP Negeri 3 Bangkalan",
   "address": "Jl. Raya Tanjung Bumi No. 3",
+  "lat": -6.9012,
+  "lng": 112.7734,
   "subjects": ["Matematika", "IPA"],
   "frequency": "2",
   "notes": "Lebih suka sore",
@@ -1489,8 +1492,8 @@ Semua endpoint memerlukan role `pengelola`.
 `menunggu_verifikasi`; setelah diverifikasi data terkunci dan endpoint
 mengembalikan `409 already_processed`. Semua field opsional, hanya yang dikirim
 yang diubah (`studentName`, `grade` seperti `"6 SD"`, `school`, `address`,
-`parentName`, `parentSalutation`, `parentPhone`, `subjects`, `days`,
-`startTime`, `frequency`, `notes`). Respons sama dengan
+`lat`, `lng`, `parentName`, `parentSalutation`, `parentPhone`, `subjects`,
+`days`, `startTime`, `frequency`, `notes`). Respons sama dengan
 `GET /pengelola/pendaftaran/:id`.
 
 `parentSalutation` (`"Bapak"` / `"Ibu"`) mengoreksi sapaan secara eksplisit.
@@ -2268,15 +2271,16 @@ terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
 
 | Method | Path | Catatan |
 | --- | --- | --- |
-| GET | `/pengelola/tutor` | query `query`, `subject`, `district`, `status` |
+| GET | `/pengelola/tutor` | query `query`, `subject`, `district`, `city`, `status` |
 | POST | `/pengelola/tutor` | buat tutor + akun login |
 | GET | `/pengelola/tutor/:id` | detail tutor |
 | PUT | `/pengelola/tutor/:id` | ubah tutor |
 | PUT | `/pengelola/tutor/:id/foto` | unggah foto tutor (#52, multipart `file`) |
 | PATCH | `/pengelola/tutor/:id/status` | body `{ "status": "aktif" | "nonaktif" }` |
-| GET | `/pengelola/siswa` | query `query`, `subject`, `district`, `status` |
+| GET | `/pengelola/siswa` | query `query`, `subject`, `district`, `city`, `status` |
 | GET | `/pengelola/siswa/:id` | detail siswa |
 | PATCH | `/pengelola/siswa/:id/status` | body `{ "status": "aktif" | "nonaktif" }` |
+| PATCH | `/pengelola/siswa/:id/lokasi` | body `{ "address"?, "lat"?, "lng"? }` |
 
 `GET /pengelola/tutor` → array `TutorRow`:
 
@@ -2288,6 +2292,7 @@ terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
     "subjects": ["Matematika", "IPA"],
     "levels": ["SMP", "SMA"],
     "district": "Bangkalan",
+    "city": "Bangkalan",
     "rate": 60000,
     "status": "aktif"
   }
@@ -2312,6 +2317,8 @@ terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
   "from": "15.00",
   "until": "21.00",
   "address": "Jl. Trunojoyo No. 10, Bangkalan",
+  "lat": -7.1566,
+  "lng": 112.7286,
   "rate": 60000
 }
 ```
@@ -2364,6 +2371,9 @@ dan `status` tetap jujur (`gagal` bila benar-benar tidak terkirim).
   "school": "SMP Negeri 1 Bangkalan",
   "address": "Jl. Trunojoyo No. 12, Bangkalan",
   "district": "Bangkalan",
+  "city": "Bangkalan",
+  "lat": -7.1566,
+  "lng": 112.7286,
   "subjects": ["Matematika", "IPA"],
   "needs": "Persiapan ulangan",
   "guardian": {
@@ -2456,6 +2466,11 @@ dari balapan maupun data seed. `PaymentTransaction.externalId` unik, jadi
   "email": "sari.wulandari@gmail.com",
   "username": "sari.wulandari",
   "phone": "0812-3456-7890",
+  "address": "Jl. Trunojoyo No. 12, Bangkalan",
+  "district": "Bangkalan",
+  "city": "Bangkalan",
+  "lat": -7.1566,
+  "lng": 112.7286,
   "createdAt": "2026-01-02T00:00:00.000Z",
   "lastLoginAt": "2026-11-26T08:00:00.000Z",
   "status": "aktif",
@@ -2475,9 +2490,24 @@ dari balapan maupun data seed. `PaymentTransaction.externalId` unik, jadi
   "email": "sari.wulandari@gmail.com",
   "username": "sari.wulandari",
   "phone": "0812-3456-7890",
+  "address": "Jl. Trunojoyo No. 12, Bangkalan",
+  "lat": -7.1566,
+  "lng": 112.7286,
   "studentIds": ["s-aisyah"]
 }
 ```
+
+`address` untuk akun wali/pengelola. Tutor menyimpan lokasi di profil tutor
+(`TutorProfile`) dan mengisinya lewat `PUT /tutor/akun` atau endpoint data
+master. Koordinat divalidasi `lat` −90..90 dan `lng` −180..180.
+
+Saat `lat`/`lng` dikirim, backend melakukan reverse geocoding (Nominatim/OSM)
+dan mengisi `district` (kecamatan) & `city` (kabupaten/kota). `address` yang
+diketik pengguna **diutamakan**; hasil geocoding hanya dipakai bila `address`
+kosong. Bila Nominatim tidak dikonfigurasi atau gagal, koordinat tetap
+disimpan dan field lain dibiarkan apa adanya. Catatan: kelengkapan
+`district`/`city` bergantung data OSM; bila batas kecamatan tidak tersedia,
+`district` dibiarkan kosong (tidak ditebak).
 
 `GET /pengelola/akun/siswa` → `LinkedStudent[]`:
 
@@ -2990,6 +3020,56 @@ data: {"scope":"jadwal"}
   berjalan dalam satu proses.
 
 Klien wajib menyambung ulang saat koneksi terputus (lihat `retry` standar SSE).
+
+---
+
+## 6c. Lokasi (peta)
+
+Endpoint pratinjau lokasi, tersedia untuk semua peran login. Tidak menyimpan
+data; penyimpanan tetap lewat endpoint fitur masing-masing.
+
+| Method | Path | Keterangan |
+| --- | --- | --- |
+| GET | `/lokasi/reverse?lat=&lng=` | Koordinat → alamat/distrik/kota |
+| GET | `/lokasi/search?q=&limit=` | Teks alamat → kandidat + koordinat |
+
+`GET /lokasi/reverse` — `lat` −90..90 dan `lng` −180..180 wajib.
+
+```json
+{
+  "address": "Kebun, Bangkalan, Jawa Timur, 69162, Indonesia",
+  "district": null,
+  "city": "Bangkalan",
+  "lat": -7.1566,
+  "lng": 112.7286
+}
+```
+
+`GET /lokasi/search?q=Jl%20Trunojoyo%20Bangkalan&limit=5` — `q` minimal 3
+karakter, `limit` 1..10 (default 5).
+
+```json
+[
+  {
+    "placeId": "29598328",
+    "address": "Jalan Trunojoyo, Bangkalan, Jawa Timur, 69116, Indonesia",
+    "district": null,
+    "city": "Bangkalan",
+    "lat": -7.0264063,
+    "lng": 112.7530037
+  }
+]
+```
+
+Catatan:
+- Memakai Nominatim (OSM) dengan cache Redis dan batas ~1 request/detik.
+  `reverse` dibatasi 60/menit dan `search` 20/menit per pengguna.
+- Bila geocoding tidak dikonfigurasi atau gagal, `reverse` mengembalikan field
+  `null` dan `search` mengembalikan array kosong (status **200**).
+- Kelengkapan `district`/`city` bergantung data OSM; `district` dibiarkan
+  kosong bila batas kecamatan tidak tersedia (tidak ditebak).
+- Nominatim tidak cocok untuk autocomplete tiap ketikan: debounce (±600 ms),
+  minimal 3 karakter, dan manfaatkan cache.
 
 ---
 
