@@ -62,6 +62,7 @@ async function main() {
       { key: 'lbb_whatsapp', value: '6281234567890' },
       { key: 'lbb_display', value: '0812-3456-7890' },
       { key: 'app_version', value: '1.0.0' },
+      { key: 'pencocokan_max_jarak_km', value: '5' },
     ],
   });
 

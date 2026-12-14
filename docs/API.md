@@ -1692,9 +1692,13 @@ dengan item pendaftaran).
 ```
 
 Skor dihitung dari kecocokan mapel (40%), ketersediaan hari/jam (30%), jarak
-(hingga 20 poin), dan rating tutor. Jarak memakai Haversine bila koordinat
-tersedia; jika tidak, memakai `defaultDistanceKm`/override per pendaftaran.
-Kandidat yang sama sekali tidak mengajar mapel diminta tidak ditampilkan.
+(hingga 20 poin), dan rating tutor. Jarak memakai override per pendaftaran bila
+ada; jika tidak, Haversine dihitung saat koordinat pendaftaran dan tutor
+tersedia; jika masih tidak ada, memakai `defaultDistanceKm`. Batas jarak
+diambil dari AppSetting `pencocokan_max_jarak_km` (default `5` km): tutor di
+atas batas tetap tampil dengan `met: false` dan berada di bawah kandidat
+`fullMatch`. Kandidat yang sama sekali tidak mengajar mapel diminta tidak
+ditampilkan.
 Hari yang jamnya sudah terisi pasangan aktif ditandai `met: false` dengan label
 seperti `"Rabu 16.00 sudah terisi"`, dan tetap dihitung pada skor (temuan #19).
 

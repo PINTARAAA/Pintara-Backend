@@ -48,6 +48,7 @@ import {
   formatRequestedSchedule,
   formatShortAddress,
   guessSalutation,
+  haversineKm,
   initials,
   isSameDay,
   monthEnd,
@@ -83,6 +84,8 @@ import {
 } from './pengelola.dto';
 
 const BUFFER_MINUTES = 15;
+const DEFAULT_MAX_DISTANCE_KM = 5;
+const MAX_DISTANCE_SETTING = 'pencocokan_max_jarak_km';
 
 @Injectable()
 export class PengelolaService {
@@ -534,6 +537,17 @@ export class PengelolaService {
     return serializePengelolaRegistration(updated);
   }
 
+  private async matchingMaxDistanceKm() {
+    const raw = await this.settings.get(
+      MAX_DISTANCE_SETTING,
+      String(DEFAULT_MAX_DISTANCE_KM),
+    );
+    const value = Number.parseFloat(raw.replace(',', '.'));
+    return Number.isFinite(value) && value > 0
+      ? value
+      : DEFAULT_MAX_DISTANCE_KM;
+  }
+
   async matchingQueue() {
     const items = await this.prisma.registration.findMany({
       where: { status: 'terverifikasi', matchedTutorId: null },
@@ -557,9 +571,10 @@ export class PengelolaService {
       },
     });
     const declined = registration.declinedTutorIds ?? [];
+    const maxDistanceKm = await this.matchingMaxDistanceKm();
     const candidates = tutors
       .filter((tutor) => !declined.includes(tutor.id))
-      .map((tutor) => evaluateTutor(tutor, registration))
+      .map((tutor) => evaluateTutor(tutor, registration, maxDistanceKm))
       .filter((candidate) => !candidate.hidden)
       .map(({ hidden, ...candidate }) => candidate)
       .sort(
@@ -3360,9 +3375,7 @@ export class PengelolaService {
       include: { user: true },
     });
     if (!tutor) throw ApiException.notFound('Tutor tidak ditemukan');
-    const overrides = (tutor.distanceOverrides ?? {}) as Record<string, number>;
-    const distanceKm =
-      overrides[registration.id] ?? tutor.defaultDistanceKm ?? 0;
+    const distanceKm = resolveTutorDistance(tutor, registration);
     const requestedSlots = registration.days.map(
       (day: string) => `${day} ${registration.startTime}`,
     );
@@ -3667,7 +3680,37 @@ export class PengelolaService {
   }
 }
 
-function evaluateTutor(tutor: any, registration: any) {
+function resolveTutorDistance(tutor: any, registration: any): number {
+  const overrides = (tutor.distanceOverrides ?? {}) as Record<string, number>;
+  const override = overrides[registration.id];
+  if (typeof override === 'number' && Number.isFinite(override)) {
+    return override;
+  }
+  if (
+    typeof registration.lat === 'number' &&
+    typeof registration.lng === 'number' &&
+    typeof tutor.lat === 'number' &&
+    typeof tutor.lng === 'number'
+  ) {
+    return roundKm(
+      haversineKm(
+        { lat: registration.lat, lng: registration.lng },
+        { lat: tutor.lat, lng: tutor.lng },
+      ),
+    );
+  }
+  return tutor.defaultDistanceKm ?? 0;
+}
+
+function roundKm(value: number): number {
+  return Math.round(value * 10) / 10;
+}
+
+function evaluateTutor(
+  tutor: any,
+  registration: any,
+  maxDistanceKm = DEFAULT_MAX_DISTANCE_KM,
+) {
   const level = registration.level;
   const subjects = registration.subjects;
   const days = registration.days;
@@ -3723,13 +3766,12 @@ function evaluateTutor(tutor: any, registration: any) {
         : availableDays.length > 0
           ? { label: `${joinAnd(availableDays)} ${startTime} sudah terisi`, met: false }
           : { label: `Tidak tersedia ${joinAnd(days)}, ${startTime}`, met: false };
-  const overrides = (tutor.distanceOverrides ?? {}) as Record<string, number>;
-  const distance = overrides[registration.id] ?? tutor.defaultDistanceKm;
-  const near = distance <= 5;
+  const distance = resolveTutorDistance(tutor, registration);
+  const near = distance <= maxDistanceKm;
   const distanceCriterion = near
     ? { label: `Jarak ${km(distance)} km dari alamat les`, met: true }
     : {
-        label: `Jarak ${km(distance)} km · di atas batas 5 km`,
+        label: `Jarak ${km(distance)} km · di atas batas ${km(maxDistanceKm)} km`,
         met: false,
       };
   const subjectRatio = subjects.length

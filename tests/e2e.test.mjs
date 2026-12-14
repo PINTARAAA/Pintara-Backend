@@ -716,6 +716,11 @@ describe('Pengelola', () => {
           'fullMatch',
         ]);
         hasKeys(json.candidates[0].criteria[0], ['label', 'met']);
+        const distanceCriterion = json.candidates[0].criteria.find((criterion) =>
+          criterion.label.startsWith('Jarak '),
+        );
+        assert.ok(distanceCriterion, 'kriteria jarak tidak ditemukan');
+        assert.equal(typeof distanceCriterion.met, 'boolean');
       }
     }
   });
