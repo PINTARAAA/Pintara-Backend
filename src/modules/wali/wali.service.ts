@@ -5,6 +5,7 @@ import { AccessService } from '../shared/access.service';
 import { NotificationsService } from '../shared/notifications.service';
 import { SettingsService } from '../shared/settings.service';
 import { GeocodingService } from '../../infrastructure/geocoding/geocoding.service';
+import { MasterDataService, subjectNames } from '../shared/master-data.service';
 import {
   serializeAttendanceSession,
   serializeBill,
@@ -48,6 +49,7 @@ export class WaliService {
     private readonly notifications: NotificationsService,
     private readonly settings: SettingsService,
     private readonly geocoding: GeocodingService,
+    private readonly master: MasterDataService,
   ) {}
 
   private lessonInclude = {
@@ -61,7 +63,9 @@ export class WaliService {
     pair: {
       include: {
         student: { include: { parent: true } },
-        tutor: { include: { user: true } },
+        tutor: {
+          include: { user: true, subjects: { include: { subject: true } } },
+        },
         sessions: true,
       },
     },
@@ -178,7 +182,7 @@ export class WaliService {
             tutor: {
               name: nextTutorName,
               initials: initials(nextTutorName),
-              specialty: `Tutor ${nextSession.pair.tutor.subjects.join(' & ')}`,
+              specialty: `Tutor ${subjectNames(nextSession.pair.tutor.subjects).join(' & ')}`,
               avatarUrl: nextSession.pair.tutor.user.avatarUrl ?? null,
             },
           }
@@ -216,7 +220,9 @@ export class WaliService {
       this.prisma.user.findUnique({ where: { id: userId } }),
       this.prisma.student.findMany({
         where: { parentId: userId },
-        include: { pairs: { include: { sessions: true } } },
+        include: {
+          pairs: { include: { sessions: true, subjects: true } },
+        },
       }),
       this.settings.lbbContact(),
       this.settings.appVersion(),
@@ -240,7 +246,9 @@ export class WaliService {
         name: student.name,
         grade: `Kelas ${student.grade} ${student.level}`,
         subjects: [
-          ...new Set(student.pairs.flatMap((pair) => pair.subjects)),
+          ...new Set(
+            student.pairs.flatMap((pair) => subjectNames(pair.subjects)),
+          ),
         ],
       })),
       lbbContact: contact,
@@ -533,6 +541,7 @@ export class WaliService {
       where: {
         parentId: userId,
         studentName: { equals: dto.studentName.trim(), mode: 'insensitive' },
+        sessionTypeId: dto.sessionTypeId,
         // BUG-19: pendaftaran terverifikasi yang pasangannya sudah selesai
         // tidak lagi dianggap aktif, jadi anak yang berhenti bisa didaftarkan
         // ulang tanpa membuat Student ganda.
@@ -552,10 +561,14 @@ export class WaliService {
     if (active) {
       throw ApiException.conflict(
         'already_registered',
-        'Siswa sudah memiliki pendaftaran aktif',
+        'Siswa sudah memiliki pendaftaran aktif untuk jenis sesi ini',
         { registrationId: active.id },
       );
     }
+
+    const [grade, level] = parseGrade(dto.grade);
+    const subjectRows = await this.master.resolveSubjects(dto.subjectIds, level);
+    const sessionType = await this.master.resolveSessionType(dto.sessionTypeId);
 
     // Temuan #17: sapaan diambil dari data yang sudah ada (profil siswa ini,
     // saudaranya, atau pilihan pengguna) sebelum menebak dari nama.
@@ -581,7 +594,6 @@ export class WaliService {
       previousSalutation ??
       null;
 
-    const [grade, level] = parseGrade(dto.grade);
     // Alamat yang diketik wali diutamakan; district/city diisi dari geocoding
     // bila koordinat dikirim.
     const location = await this.geocoding.resolve({
@@ -629,6 +641,14 @@ export class WaliService {
       });
     }
 
+    await this.prisma.studentSubject.createMany({
+      data: subjectRows.map((subject) => ({
+        studentId: student.id,
+        subjectId: subject.id,
+      })),
+      skipDuplicates: true,
+    });
+
     const user = await this.prisma.user.findUnique({ where: { id: userId } });
     const now = new Date();
     // Temuan #14: nomor dari `count() + 1` bisa bentrok dengan data seed
@@ -655,7 +675,11 @@ export class WaliService {
           knownSalutation ?? guessSalutation(dto.parentName),
         parentWhatsapp: dto.parentPhone,
         parentEmail: user?.email,
-        subjects: dto.subjects,
+        sessionTypeId: sessionType.id,
+        sessionTypeName: sessionType.name,
+        durationMinutes: sessionType.durationMinutes,
+        pricePerSession: sessionType.pricePerSession,
+        tutorHonorPerSession: sessionType.tutorHonorPerSession,
         perWeek: Number(dto.frequency) || 1,
         days: dto.days,
         startTime: dto.startTime,
@@ -663,6 +687,13 @@ export class WaliService {
         status: 'menunggu_verifikasi',
       },
     );
+    await this.prisma.registrationSubject.createMany({
+      data: subjectRows.map((subject) => ({
+        registrationId: registration.id,
+        subjectId: subject.id,
+        subjectName: subject.name,
+      })),
+    });
 
     await this.notifications.notifyRole('pengelola', {
       kind: 'pendaftaran',
@@ -702,6 +733,7 @@ export class WaliService {
       orderBy: { submittedAt: 'desc' },
       include: {
         matchedTutor: { include: { user: true } },
+        subjects: true,
         pair: {
           include: {
             lessons: {
@@ -745,6 +777,7 @@ export class WaliService {
       orderBy: { submittedAt: 'desc' },
       include: {
         matchedTutor: { include: { user: true } },
+        subjects: true,
         pair: {
           include: {
             lessons: {
@@ -791,6 +824,7 @@ export class WaliService {
         where: { studentId: student.id, status: 'aktif' },
         include: {
           sessions: true,
+          subjects: true,
           tutor: { include: { user: true } },
           student: { include: { parent: true } },
         },
@@ -956,6 +990,7 @@ export class WaliService {
         routineId: pairSession.id,
         studentId: pairSession.pair.studentId,
         tutorId: pairSession.pair.tutorId,
+        subjectId: pairSession.subjectId,
         subject: pairSession.subject,
         durationMinutes:
           timeToMinutes(pairSession.endTime) -

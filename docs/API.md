@@ -392,7 +392,8 @@ duplikat → `409 duplicate_field` dengan `details.field = "email"`.
   "address": "Jl. Raya Tanjung Bumi No. 3",
   "lat": -6.9012,
   "lng": 112.7734,
-  "subjects": ["Matematika", "IPA"],
+  "subjectIds": ["sub-matematika", "sub-ipa"],
+  "sessionTypeId": "st-bimbel-smp",
   "frequency": "2",
   "notes": "Lebih suka sore",
   "days": ["Rabu", "Jumat"],
@@ -422,7 +423,15 @@ Bila wali sudah punya pendaftaran aktif → `409 already_registered`.
     "number": "REG-2026-0118",
     "studentName": "Nadia Salsabila",
     "grade": "5 SD",
+    "subjectIds": ["sub-matematika"],
     "subjects": ["Matematika"],
+    "sessionType": {
+      "id": "st-bimbel-sd",
+      "name": "Bimbel SD",
+      "durationMinutes": 90,
+      "pricePerSession": 50000,
+      "tutorHonorPerSession": 35000
+    },
     "days": ["Rabu"],
     "startTime": "15.30",
     "stage": "menunggu_verifikasi",
@@ -984,14 +993,15 @@ muncul bila ada penawaran `menunggu_konfirmasi` untuk tutor itu.
     "days": ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"],
     "availableFrom": "15.00",
     "availableUntil": "21.00",
+    "subjectIds": ["sub-matematika", "sub-ipa"],
     "subjects": ["Matematika", "IPA"],
     "levels": ["SMP", "SMA"]
   },
   "teaching": {
+    "subjectIds": ["sub-matematika", "sub-ipa"],
     "subjects": ["Matematika", "IPA"],
     "levels": "SMP–SMA",
-    "availability": "Senin–Sabtu, 15.00–21.00",
-    "rate": 60000
+    "availability": "Senin–Sabtu, 15.00–21.00"
   },
   "lbbContact": { "name": "Kak Ila", "whatsapp": "6281234567890", "display": "0812-3456-7890" },
   "appVersion": "1.0.0"
@@ -1009,7 +1019,7 @@ opsional; **200** → `GET /tutor/akun` terbaru. Email duplikat →
   "days": ["Senin", "Rabu", "Jumat"],
   "availableFrom": "15.00",
   "availableUntil": "21.00",
-  "subjects": ["Matematika"],
+  "subjectIds": ["sub-matematika"],
   "levels": ["SMP", "SMA"]
 }
 ```
@@ -1492,8 +1502,8 @@ Semua endpoint memerlukan role `pengelola`.
 `menunggu_verifikasi`; setelah diverifikasi data terkunci dan endpoint
 mengembalikan `409 already_processed`. Semua field opsional, hanya yang dikirim
 yang diubah (`studentName`, `grade` seperti `"6 SD"`, `school`, `address`,
-`lat`, `lng`, `parentName`, `parentSalutation`, `parentPhone`, `subjects`,
-`days`, `startTime`, `frequency`, `notes`). Respons sama dengan
+`lat`, `lng`, `parentName`, `parentSalutation`, `parentPhone`, `subjectIds`,
+`sessionTypeId`, `days`, `startTime`, `frequency`, `notes`). Respons sama dengan
 `GET /pengelola/pendaftaran/:id`.
 
 `parentSalutation` (`"Bapak"` / `"Ibu"`) mengoreksi sapaan secara eksplisit.
@@ -2293,11 +2303,11 @@ terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
   {
     "id": "tt-budi",
     "name": "Kak Budi Santoso",
+    "subjectIds": ["sub-matematika", "sub-ipa"],
     "subjects": ["Matematika", "IPA"],
     "levels": ["SMP", "SMA"],
     "district": "Bangkalan",
     "city": "Bangkalan",
-    "rate": 60000,
     "status": "aktif"
   }
 ]
@@ -2315,15 +2325,14 @@ terbayar atau melebihi sisa honor ditolak `400 BAD_REQUEST`. `status` menjadi
   "phone": "0812-1111-2222",
   "email": "budi.santoso@gmail.com",
   "education": "S1 Pendidikan Matematika",
-  "subjects": ["Matematika", "IPA"],
+  "subjectIds": ["sub-matematika", "sub-ipa"],
   "levels": ["SMP"],
   "days": ["Senin", "Rabu"],
   "from": "15.00",
   "until": "21.00",
   "address": "Jl. Trunojoyo No. 10, Bangkalan",
   "lat": -7.1566,
-  "lng": 112.7286,
-  "rate": 60000
+  "lng": 112.7286
 }
 ```
 
@@ -2583,8 +2592,6 @@ dan **tidak pernah** dikembalikan. `POST /pengelola/akun` juga mengembalikan
 | GET | `/pengelola/tagihan` | query `bulan` / `periode` |
 | GET | `/pengelola/tagihan/:id` | rincian tagihan |
 | POST | `/pengelola/tagihan/:id/pembayaran` | catat pembayaran manual |
-| GET | `/pengelola/tarif` | tarif per jenjang (#42) |
-| PUT | `/pengelola/tarif` | simpan tarif (#42) |
 | POST | `/pengelola/tagihan/terbitkan` | terbitkan tagihan bulan (#42) |
 | POST | `/pengelola/laporan-keuangan/unduh` | buat PDF/XLSX |
 
@@ -2701,38 +2708,47 @@ lewat `StorageService` (lokal atau S3).
 tagihan periode itu diterbitkan, atau `null` bila belum pernah. `?periode=`
 diterima sebagai alias `?bulan=`.
 
-#### Tarif & penerbitan tagihan (temuan #42)
+#### Mata pelajaran, jenis sesi & penerbitan tagihan
 
 | Method | Path | Keterangan |
 | --- | --- | --- |
-| GET | `/pengelola/tarif` | Tarif per jenjang |
-| PUT | `/pengelola/tarif` | Simpan tarif |
-| POST | `/pengelola/tagihan/terbitkan` | Terbitkan tagihan satu bulan |
+| GET | `/pengelola/mata-pelajaran` | daftar mapel (termasuk nonaktif), query `level` |
+| POST | `/pengelola/mata-pelajaran` | buat mapel `{ name, levels, isActive?, sortOrder? }` |
+| PUT | `/pengelola/mata-pelajaran/:id` | ubah mapel |
+| DELETE | `/pengelola/mata-pelajaran/:id` | nonaktifkan mapel |
+| GET | `/pengelola/jenis-sesi` | daftar jenis sesi (termasuk nonaktif) |
+| POST | `/pengelola/jenis-sesi` | buat jenis sesi `{ name, durationMinutes?, pricePerSession, tutorHonorPerSession, isActive?, sortOrder? }` |
+| PUT | `/pengelola/jenis-sesi/:id` | ubah jenis sesi |
+| DELETE | `/pengelola/jenis-sesi/:id` | nonaktifkan jenis sesi |
+| POST | `/pengelola/tagihan/terbitkan` | terbitkan tagihan satu bulan |
 
-`GET /pengelola/tarif`:
+Daftar aktif untuk form tersedia di `GET /wali/mata-pelajaran`,
+`GET /wali/jenis-sesi`, `GET /tutor/mata-pelajaran`, `GET /publik/mata-pelajaran`,
+dan `GET /publik/jenis-sesi`.
 
 ```json
+// Mata pelajaran
+{ "id": "sub-matematika", "name": "Matematika", "levels": ["SD", "SMP", "SMA"], "isActive": true, "sortOrder": 1 }
+
+// Jenis sesi
 {
-  "rates": [
-    { "level": "SD", "subject": null, "pricePerSession": 50000 },
-    { "level": "SMP", "subject": null, "pricePerSession": 75000 },
-    { "level": "SMA", "subject": "Fisika", "pricePerSession": 100000 }
-  ]
+  "id": "st-bimbel-smp",
+  "name": "Bimbel SMP",
+  "durationMinutes": 90,
+  "pricePerSession": 75000,
+  "tutorHonorPerSession": 50000,
+  "institutionFee": 25000,
+  "isActive": true,
+  "sortOrder": 2
 }
 ```
 
-`subject: null` berarti tarif berlaku untuk semua mapel jenjang itu; tarif
-dengan `subject` lebih spesifik menang.
-
-`PUT /pengelola/tarif`:
-
-```json
-{ "rates": [{ "level": "SMP", "pricePerSession": 80000 }] }
-```
-
-**200** → `GET /pengelola/tarif` terbaru. `level` wajib `SD`/`SMP`/`SMA` dan
-`pricePerSession` bilangan bulat > 0, selain itu `422 VALIDATION_ERROR`
-(`details.field` = `rates.<index>.level` / `rates.<index>.pricePerSession`).
+`name` unik tanpa membedakan huruf besar/kecil (duplikat →
+`409 duplicate_subject` / `409 duplicate_session_type`). `DELETE` hanya
+menonaktifkan agar transaksi lama tetap valid. `tutorHonorPerSession` wajib
+`0..pricePerSession`; `institutionFee` dihitung sebagai selisih. Harga sesi
+yang sudah tergenerate disimpan sebagai snapshot pada pendaftaran/pasangan/sesi
+les sehingga perubahan master tidak mengubah transaksi lama.
 
 `POST /pengelola/tagihan/terbitkan` — body `{ "month": "2026-12" }` (opsional;
 tanpa `month` memakai bulan berjalan):
@@ -3126,8 +3142,8 @@ Catatan:
   presensi tervalidasi dan meninjau keberatan.
 - **Pembayaran.** Disimulasikan untuk metode gateway; pembayaran manual pengelola
   mendapat `source: "pengelola"` dan nomor `TRX-YYYYMMDD-NNNN`.
-- **Honor.** Dihitung dari sesi terfinalisasi pada bulan berjalan memakai tarif
-  tutor per mapel. Tutor dapat melihat dan mengonfirmasi honor sendiri
+- **Honor.** Dihitung dari sesi terfinalisasi pada bulan berjalan memakai snapshot
+  `tutorHonorPerSession` dari jenis sesi. Tutor dapat melihat dan mengonfirmasi honor sendiri
   (`GET /tutor/honor`, `POST /tutor/honor/:bulan/konfirmasi`).
 - **Data master.** Tutor dan siswa tidak pernah dihapus, hanya dinonaktifkan.
   Penonaktifan ditolak `409 active_schedule` selama masih ada jadwal les aktif.
@@ -3147,7 +3163,7 @@ Catatan:
 - **Laporan.** `POST /pengelola/laporan-keuangan/unduh` membuat berkas PDF/XLSX
   sungguhan dan menyimpannya lewat storage (lokal/S3), lalu mengembalikan URL.
 - **Tagihan bulanan.** `POST /pengelola/tagihan/terbitkan` (dan job tanggal 1)
-  menghitung sesi terjadwal yang tidak batal × tarif jenjang; idempoten per
+  menghitung sesi terjadwal yang tidak batal × snapshot `pricePerSession` jenis sesi; idempoten per
   siswa + periode dan menolak `409 already_generated` bila tidak ada tagihan baru.
 - **Pengaturan notifikasi.** Template memakai variabel `{nama}`; variabel tak
   dikenal → `422 VALIDATION_ERROR` dengan `details.variables`.

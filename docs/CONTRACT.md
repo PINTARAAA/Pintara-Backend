@@ -164,8 +164,9 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | pengelola | `GET /pengelola/tagihan` | ✅ | query `bulan`/`periode`, ada `generatedAt` (#42) |
 | pengelola | `GET /pengelola/tagihan/:id` | ✅ | |
 | pengelola | `POST /pengelola/tagihan/:id/pembayaran` | ✅ | JSON atau multipart `proof` (#35) |
-| pengelola | `GET /pengelola/tarif` | ✅ | #42 |
-| pengelola | `PUT /pengelola/tarif` | ✅ | #42 |
+| pengelola | `GET/POST/PUT/DELETE /pengelola/mata-pelajaran` | ✅ | master mapel + jenjang |
+| pengelola | `GET/POST/PUT/DELETE /pengelola/jenis-sesi` | ✅ | master jenis sesi + tarif/honor |
+| publik/wali/tutor | `GET /…/mata-pelajaran`, `/…/jenis-sesi` | ✅ | daftar aktif untuk form |
 | pengelola | `POST /pengelola/tagihan/terbitkan` | ✅ | #42, idempoten |
 | pengelola | `POST /pengelola/laporan-keuangan/unduh` | ✅ | PDF/XLSX nyata |
 | pengelola | `GET /pengelola/pengaturan-notifikasi` | ✅ | |
@@ -202,7 +203,7 @@ berubah.
 | `AttendanceOverview` | `GET /wali/presensi` | `{ pending, history, multipleStudents, unreadNotifications }` |
 | `LessonHistory` | `GET /wali/riwayat-les` | `{ students, studentId, months, month, sessions, summary }` |
 | `BillsOverview` | `GET /wali/tagihan` | `{ priority, others, unreadNotifications }` |
-| `Bill` / `BillItem` | `GET /wali/tagihan`, `/wali/tagihan/:id` | `{ id, number, studentName, period, dueDate, items:[{subject,sessions,unitPrice}], total, paid }` |
+| `Bill` / `BillItem` | `GET /wali/tagihan`, `/wali/tagihan/:id` | `{ id, number, studentName, period, dueDate, items:[{subject,sessionType,sessions,unitPrice}], total, paid }` |
 | `PaymentResult` | `POST /wali/tagihan/:id/bayar` | `{ payment, bill }` |
 | `Payment` | `GET /wali/pembayaran`, `/wali/pembayaran/:trxId` | `{ id, number, billId, billPeriod, studentName?, amount, method, status, createdAt, paidAt, source, balanceAfter?, proof? }` |
 | `WaliAccount` | `GET /wali/akun` | `{ name, initials, role, email, whatsapp, username, avatarUrl, students, lbbContact, appVersion }` |
@@ -226,7 +227,7 @@ Turunan status wali:
 | `TutorDashboard` | `GET /tutor/dashboard` | `{ tutor, nextSession, tasks, upcoming, recap }` |
 | `TutorAccount` | `GET /tutor/akun` | `{ name, initials, role, email, whatsapp, username, avatarUrl, availability, teaching, lbbContact, appVersion }` |
 | `TutorAccountInput` | `PUT /tutor/akun` | `{ whatsapp?, email? }` (#48) |
-| `TutorAvailabilityInput` | `PUT /tutor/ketersediaan` | `{ days?, availableFrom?, availableUntil?, subjects?, levels? }` (#48) |
+| `TutorAvailabilityInput` | `PUT /tutor/ketersediaan` | `{ days?, availableFrom?, availableUntil?, subjectIds?, levels? }` (#48) |
 | `TutorSession` | `/tutor/presensi*`, `/tutor/jadwal/:id` | `{ id, subject, student:{name,parentName,parentSalutation}, start, end, record, tutor?:{name,initials} }` |
 | `TutorSessionList` | `GET /tutor/presensi` | `{ toFill, laterToday, filled }` |
 | `AttendanceStatusOverview` | `GET /tutor/presensi/status` | `{ months, month, total, disputed, waiting, notCollected, verified }` |
@@ -258,12 +259,12 @@ Turunan status wali:
 | `Candidate` | di dalam `candidates` | `{ tutorId, name, shortName, initials, education, rating, activeStudents, criteria, score, fullMatch }` |
 | `Criterion` | di dalam `criteria` | `{ label, met }` |
 | `OfferList` | `GET /pengelola/penawaran` | `{ unsent, waiting, history }` |
-| `Offer` / `OfferSummary` | `/pengelola/penawaran…` | `{ id, registrationId, student, tutor, subjects, schedule, location, distanceKm, rate, message?, sentAt, status, answeredAt?, answeredBy?, decline? }` |
+| `Offer` / `OfferSummary` | `/pengelola/penawaran…` | `{ id, registrationId, student, tutor, subjectIds, subjects, sessionType, schedule, location, distanceKm, message?, sentAt, status, answeredAt?, answeredBy?, decline? }` |
 | `OfferDraft` | `GET /pengelola/penawaran/draf/:regId` | `{ registration, tutorName, … }` |
 | `ScheduleBoard` | `GET /pengelola/jadwal` | `{ toSchedule, requests, active }` |
-| `Pair` | di dalam `active` | `{ id, student, parentName, tutor, subjects, sessions, effectiveFrom, offerId? }` |
-| `ScheduleDraft` | `GET /pengelola/jadwal/draf/:offerId`, `/:pairId` | `{ pairId?/offerId?, student, parentName, tutor, subjects, sessions, effectiveFrom, requested? }` |
-| `ScheduleSession` | di dalam `sessions` | `{ subject, day, start, end }` |
+| `Pair` | di dalam `active` | `{ id, student, parentName, tutor, subjectIds, subjects, sessionType, sessions, effectiveFrom, offerId? }` |
+| `ScheduleDraft` | `GET /pengelola/jadwal/draf/:offerId`, `/:pairId` | `{ pairId?/offerId?, student, parentName, tutor, subjectIds, subjects, sessionType, sessions, effectiveFrom, requested? }` |
+| `ScheduleSession` | di dalam `sessions` | `{ subjectId, subject, day, start, end }` |
 | `SaveScheduleInput` | `PUT /pengelola/jadwal` | `{ draft, sessions, effectiveFrom }` |
 | `ChangeReview` | `GET /pengelola/pengajuan-jadwal/:id` | `{ request, pair?, fromSession, toSession, conflict }` |
 | `ChangeRequestForReview` | `request` di dalam `ChangeReview` | `{ …ChangeRequest, studentName, parentName }` |
@@ -272,14 +273,15 @@ Turunan status wali:
 | `ObjectionResolution` | `POST /pengelola/presensi/:id/keberatan` | `{ corrected, actualStart?, actualEnd?, note? }` |
 | `HonorRecap` | `GET /pengelola/honor` | `{ state, months, month, calculatedAt, total, sessions, paid, unpaid, unpaidHonors, paidHonors, skipped }` |
 | `TutorHonor` | di dalam `unpaidHonors` | `{ tutorId, name, shortName, lines, sessions, total, method }` |
-| `HonorLine` | di dalam `lines` | `{ rate, amount, subject, sessions }` |
+| `HonorLine` | di dalam `lines` | `{ rate, amount, subject, sessionType, sessions }` |
 | `HonorDetail` | `GET /pengelola/honor/:bulan/:tutorId` | detail honor + sesi + `confirmation` (#50) |
 | `HonorPaymentInput` | `POST /pengelola/honor/:bulan/:tutorId/bayar` | multipart `{ method, paidAt, amount, proof? }` |
 | `HonorPayment` | hasil pembayaran | `{ amount, method, paidAt, proof?, recordedAt }` |
 | `CorrectionRow` | `GET /pengelola/koreksi-presensi` | `{ id, sessionId, tutorId, tutorName, studentName, subject, start, changes, reason, status, submittedAt, current? }` (#46) |
 | `StopRequestRow` | `GET /pengelola/pengajuan-berhenti` | `{ id, studentId, studentName, tutorName, pairId, type, effectiveFrom, until?, reason, status, submittedAt }` (#49) |
-| `Consultation` | `GET /pengelola/konsultasi` | `{ id, parentName, whatsapp, email?, studentLevel?, subjects, district?, message?, status, note?, accountId?, studentName?, createdAt, updatedAt }` (#44) |
-| `TariffList` | `GET/PUT /pengelola/tarif` | `{ rates: { level, subject, pricePerSession }[] }` (#42) |
+| `Consultation` | `GET /pengelola/konsultasi` | `{ id, parentName, whatsapp, email?, studentLevel?, subjectIds, subjects, district?, message?, status, note?, accountId?, studentName?, createdAt, updatedAt }` (#44) |
+| `Subject` | `/pengelola/mata-pelajaran` | `{ id, name, levels, isActive, sortOrder }` |
+| `SessionType` | `/pengelola/jenis-sesi` | `{ id, name, durationMinutes, pricePerSession, tutorHonorPerSession, institutionFee, isActive, sortOrder }` |
 | `IssueBillsResult` | `POST /pengelola/tagihan/terbitkan` | `{ month, created, skipped, generatedAt }` (#42) |
 
 `OfferStatus`: `menunggu_konfirmasi` | `diterima` | `ditolak`.
@@ -290,9 +292,9 @@ Turunan status wali:
 
 | Tipe frontend | Endpoint | Bentuk backend |
 | --- | --- | --- |
-| `TutorRow` | `GET /pengelola/tutor` | `{ id, name, subjects, levels, district, rate, status }` |
+| `TutorRow` | `GET /pengelola/tutor` | `{ id, name, subjectIds, subjects, levels, district, status }` |
 | `Tutor` | `GET /pengelola/tutor/:id` | `TutorRow` + `phone, email, education, days, from, until, address, pickup, joinedAt, activeStudents, activeSchedules` |
-| `TutorInput` | `POST/PUT /pengelola/tutor` | `{ name, phone?, email?, education?, subjects, levels, days, from, until, address?, rate }` |
+| `TutorInput` | `POST/PUT /pengelola/tutor` | `{ name, phone?, email?, education?, subjectIds, levels, days, from, until, address? }` |
 | `StudentRow` | `GET /pengelola/siswa` | `{ id, name, grade, subjects, status, endedAt?, tutorNames }` |
 | `Student` | `GET /pengelola/siswa/:id` | `{ id, name, grade, school, address, district, subjects, needs, guardian, lessons, activeSchedules, status, endedAt? }` |
 | `AccountList` | `GET /pengelola/akun` | `{ counts: { wali, tutor, pengelola }, items: AccountRow[] }` |
@@ -502,7 +504,7 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
     identik (status pendaftaran, `declinedTutorIds`, notifikasi wali) dan
     `answeredBy` mencatat `tutor`/`pengelola`. Tutor menerima tugas
     `penawaran` di dashboard; daftar berupa `{ waiting, history }`.
-48. **Tarif & penerbitan tagihan (#42).** `BillingService` menyimpan tarif per
+48. **Tarif & penerbitan tagihan (#42).** Master `SessionType` menyimpan tarif per
     jenjang (`Tariff`), menerbitkan tagihan dari sesi terjadwal yang tidak batal,
     idempoten per siswa + periode, dan berjalan otomatis tanggal 1 pukul 02.00.
     `GET /pengelola/tagihan` menerima `?periode=` sebagai alias `?bulan=` dan
@@ -632,7 +634,7 @@ temuan pada laporan tersebut.
 | 36 | selesai | Password sementara **acak per akun** dan benar-benar dikirim (SMTP/WhatsApp). `mustChangePassword` + `POST /auth/ganti-password` + `POST /auth/lupa-password`; respons membuat akun/reset memuat `credentialDelivery`. |
 | 39 | selesai | Email dikirim nyata lewat `nodemailer`/SMTP; WhatsApp tetap `simulated`. Kirim ulang memakai hasil penyedia, gagal → `409 resend_failed`. |
 | 41 | selesai | Tutor menjawab penawaran: `GET /tutor/penawaran`, `GET /tutor/penawaran/:id`, `POST …/terima`, `POST …/tolak`. Efek identik dengan pengelola + `answeredBy` (`tutor`/`pengelola`). |
-| 42 | selesai | Tarif per jenjang `GET/PUT /pengelola/tarif`, terbitkan tagihan `POST /pengelola/tagihan/terbitkan` (idempoten), `generatedAt` + alias `?periode=`, job bulanan tanggal 1. |
+| 42 | selesai | Master jenis sesi + tarif/honor, snapshot tarif pada sesi, terbitkan tagihan `POST /pengelola/tagihan/terbitkan` (idempoten), `generatedAt` + alias `?periode=`, job bulanan tanggal 1. |
 | 44 | selesai | Konsultasi calon wali: `POST /publik/konsultasi` (throttled), `GET/PATCH /pengelola/konsultasi`, `POST /pengelola/konsultasi/:id/akun`. |
 | 45 | selesai | Usulan jadwal saat tak ada tutor cocok: `POST /pengelola/pendaftaran/:id/usulan-jadwal` + jawaban wali `…/usulan-jadwal/terima|tolak`; `scheduleProposal` di kedua peran. |
 | 46 | selesai | Koreksi presensi oleh tutor `POST /tutor/presensi/:id/koreksi`; keputusan `GET/POST /pengelola/koreksi-presensi`. `record.correction` di serializer. |

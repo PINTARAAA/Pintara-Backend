@@ -16,6 +16,13 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, Roles } from '../../common/decorators';
 import { PengelolaService } from './pengelola.service';
 import { AvatarService } from '../auth/avatar.service';
+import { MasterDataService } from '../shared/master-data.service';
+import {
+  CreateSessionTypeDto,
+  CreateSubjectDto,
+  UpdateSessionTypeDto,
+  UpdateSubjectDto,
+} from '../shared/master.dto';
 import {
   AccountInputDto,
   ChangeDecisionDto,
@@ -32,7 +39,6 @@ import {
   ReportDto,
   ResendAllDto,
   SaveScheduleDto,
-  SaveTariffsDto,
   IssueBillsDto,
   SelectTutorDto,
   SendOfferDto,
@@ -49,6 +55,7 @@ export class PengelolaController {
   constructor(
     private readonly pengelola: PengelolaService,
     private readonly avatars: AvatarService,
+    private readonly master: MasterDataService,
   ) {}
 
   @Get('dashboard')
@@ -444,17 +451,52 @@ export class PengelolaController {
     return this.pengelola.generateReport(user.id, dto);
   }
 
-  // ---------- Tarif & penerbitan tagihan (temuan #42) ----------
+  // ---------- Data master: mata pelajaran & jenis sesi ----------
 
-  @Get('tarif')
-  tariffs() {
-    return this.pengelola.tariffs();
+  @Get('mata-pelajaran')
+  subjects(@Query('level') level?: string) {
+    return this.master.subjects(false, level);
   }
 
-  @Put('tarif')
-  saveTariffs(@Body() dto: SaveTariffsDto) {
-    return this.pengelola.saveTariffs(dto.rates);
+  @Post('mata-pelajaran')
+  createSubject(@Body() dto: CreateSubjectDto) {
+    return this.master.createSubject(dto);
   }
+
+  @Put('mata-pelajaran/:id')
+  updateSubject(@Param('id') id: string, @Body() dto: UpdateSubjectDto) {
+    return this.master.updateSubject(id, dto);
+  }
+
+  @Delete('mata-pelajaran/:id')
+  deleteSubject(@Param('id') id: string) {
+    return this.master.deleteSubject(id);
+  }
+
+  @Get('jenis-sesi')
+  sessionTypes() {
+    return this.master.sessionTypes(false);
+  }
+
+  @Post('jenis-sesi')
+  createSessionType(@Body() dto: CreateSessionTypeDto) {
+    return this.master.createSessionType(dto);
+  }
+
+  @Put('jenis-sesi/:id')
+  updateSessionType(
+    @Param('id') id: string,
+    @Body() dto: UpdateSessionTypeDto,
+  ) {
+    return this.master.updateSessionType(id, dto);
+  }
+
+  @Delete('jenis-sesi/:id')
+  deleteSessionType(@Param('id') id: string) {
+    return this.master.deleteSessionType(id);
+  }
+
+  // ---------- Penerbitan tagihan (temuan #42) ----------
 
   @Post('tagihan/terbitkan')
   @HttpCode(200)

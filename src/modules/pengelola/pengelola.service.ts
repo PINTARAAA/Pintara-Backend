@@ -7,7 +7,8 @@ import { SettingsService } from '../shared/settings.service';
 import { RemindersService } from '../shared/reminders.service';
 import { OffersService } from '../shared/offers.service';
 import { CredentialsService } from '../shared/credentials.service';
-import { BillingService, TariffInput } from '../shared/billing.service';
+import { BillingService } from '../shared/billing.service';
+import { MasterDataService, subjectNames } from '../shared/master-data.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { GeocodingService } from '../../infrastructure/geocoding/geocoding.service';
 import { ReportsService } from './reports.service';
@@ -102,11 +103,13 @@ export class PengelolaService {
     private readonly credentials: CredentialsService,
     private readonly billing: BillingService,
     private readonly geocoding: GeocodingService,
+    private readonly master: MasterDataService,
   ) {}
 
   private registrationInclude = {
     student: { include: { parent: true } },
     matchedTutor: { include: { user: true } },
+    subjects: true,
     pair: true,
   } as const;
 
@@ -127,6 +130,7 @@ export class PengelolaService {
   private offerInclude = {
     registration: { include: { student: true, parent: true } },
     tutor: { include: { user: true } },
+    subjects: true,
   } as const;
 
   async dashboard(userId: string) {
@@ -371,6 +375,15 @@ export class PengelolaService {
       });
       studentId = student.id;
     }
+    if (registration.subjects.length) {
+      await this.prisma.studentSubject.createMany({
+        data: registration.subjects.map((row) => ({
+          studentId: studentId!,
+          subjectId: row.subjectId,
+        })),
+        skipDuplicates: true,
+      });
+    }
     const updated = await this.prisma.registration.update({
       where: { id },
       data: {
@@ -409,6 +422,7 @@ export class PengelolaService {
   async editRegistration(id: string, dto: RegistrationEditDto) {
     const registration = await this.prisma.registration.findUnique({
       where: { id },
+      include: { subjects: true },
     });
     if (!registration) throw ApiException.notFound('Pendaftaran tidak ditemukan');
     if (registration.status !== 'menunggu_verifikasi') {
@@ -453,19 +467,59 @@ export class PengelolaService {
       data.parentSalutation = guessSalutation(dto.parentName);
     }
     if (dto.parentPhone !== undefined) data.parentWhatsapp = dto.parentPhone;
-    if (dto.subjects !== undefined) data.subjects = dto.subjects;
     if (dto.days !== undefined) data.days = dto.days;
     if (dto.startTime !== undefined) data.startTime = dto.startTime;
     if (dto.frequency !== undefined) {
       data.perWeek = Number(dto.frequency) || registration.perWeek;
     }
     if (dto.notes !== undefined) data.notes = dto.notes.trim() || null;
+    const nextLevel = data.level ?? registration.level;
+    const subjectRows =
+      dto.subjectIds !== undefined
+        ? await this.master.resolveSubjects(dto.subjectIds, nextLevel)
+        : dto.grade !== undefined
+          ? await this.master.resolveSubjects(
+              registration.subjects.map((row) => row.subjectId),
+              nextLevel,
+            )
+          : null;
+    if (dto.sessionTypeId !== undefined) {
+      const sessionType = await this.master.resolveSessionType(dto.sessionTypeId);
+      data.sessionTypeId = sessionType.id;
+      data.sessionTypeName = sessionType.name;
+      data.durationMinutes = sessionType.durationMinutes;
+      data.pricePerSession = sessionType.pricePerSession;
+      data.tutorHonorPerSession = sessionType.tutorHonorPerSession;
+    }
     const updated = await this.prisma.$transaction(async (tx) => {
       const saved = await tx.registration.update({
         where: { id },
         data,
         include: this.registrationInclude,
       });
+      if (subjectRows) {
+        await tx.registrationSubject.deleteMany({
+          where: { registrationId: id },
+        });
+        await tx.registrationSubject.createMany({
+          data: subjectRows.map((subject) => ({
+            registrationId: id,
+            subjectId: subject.id,
+            subjectName: subject.name,
+          })),
+        });
+        if (saved.studentId) {
+          await tx.studentSubject.deleteMany({
+            where: { studentId: saved.studentId },
+          });
+          await tx.studentSubject.createMany({
+            data: subjectRows.map((subject) => ({
+              studentId: saved.studentId!,
+              subjectId: subject.id,
+            })),
+          });
+        }
+      }
       // BUG-23: Student dibuat saat wali mengirim pendaftaran, jadi koreksi
       // pengelola juga harus disalin ke Student agar jadwal dan tagihan (tarif
       // per jenjang) memakai data terbaru.
@@ -485,7 +539,10 @@ export class PengelolaService {
           },
         });
       }
-      return saved;
+      return tx.registration.findUnique({
+        where: { id },
+        include: this.registrationInclude,
+      });
     });
     return serializePengelolaRegistration(updated);
   }
@@ -567,6 +624,7 @@ export class PengelolaService {
       where: { isActive: true },
       include: {
         user: true,
+        subjects: { include: { subject: true } },
         pairs: { where: { status: 'aktif' }, include: { sessions: true } },
       },
     });
@@ -769,23 +827,37 @@ export class PengelolaService {
         `${draft.tutor.shortName} tidak lagi tersedia.`,
       );
     }
-    const offer = await this.prisma.tutorOffer.create({
+    const createdOffer = await this.prisma.tutorOffer.create({
       data: {
         registrationId: registration.id,
         tutorId: registration.matchedTutorId!,
         studentName: draft.student.name,
         grade: draft.student.grade,
         level: draft.student.level,
-        subjects: draft.subjects,
+        sessionTypeId: registration.sessionTypeId,
+        sessionTypeName: registration.sessionTypeName,
+        durationMinutes: registration.durationMinutes,
+        pricePerSession: registration.pricePerSession,
+        tutorHonorPerSession: registration.tutorHonorPerSession,
         schedule: draft.schedule,
         location: draft.location,
         distanceKm: draft.distanceKm,
-        rate: draft.rate,
         message: dto.message?.trim() || null,
         status: 'menunggu_konfirmasi',
       },
+    });
+    await this.prisma.tutorOfferSubject.createMany({
+      data: draft.subjectRows.map((subject: any) => ({
+        tutorOfferId: createdOffer.id,
+        subjectId: subject.id,
+        subjectName: subject.name,
+      })),
+    });
+    const offer = await this.prisma.tutorOffer.findUnique({
+      where: { id: createdOffer.id },
       include: this.offerInclude,
     });
+    if (!offer) throw ApiException.notFound('Penawaran tidak ditemukan');
     await this.notifications.create(offer.tutor.userId, {
       // Temuan #41: tutor membuka penawaran langsung dari notifikasi.
       kind: 'penawaran',
@@ -804,7 +876,7 @@ export class PengelolaService {
           accountId: offer.tutor.userId,
         },
       ],
-      message: `Halo ${offer.tutor.user.name}, ada penawaran les ${offer.subjects.join(', ')} untuk ${offer.studentName} setiap ${offer.schedule}. Buka menu Penawaran di PINTARA untuk menerima atau menolak.`,
+      message: `Halo ${offer.tutor.user.name}, ada penawaran les ${subjectNames(offer.subjects).join(', ')} untuk ${offer.studentName} setiap ${offer.schedule}. Buka menu Penawaran di PINTARA untuk menerima atau menolak.`,
     });
     return serializeOffer(offer);
   }
@@ -852,6 +924,7 @@ export class PengelolaService {
           student: { include: { parent: true } },
           tutor: { include: { user: true } },
           sessions: true,
+          subjects: true,
         },
         orderBy: { student: { name: 'asc' } },
       }),
@@ -869,7 +942,15 @@ export class PengelolaService {
       include: {
         registration: { include: { student: true, parent: true } },
         tutor: { include: { user: true } },
-        pair: { include: { sessions: true, student: true, tutor: { include: { user: true } } } },
+        subjects: true,
+        pair: {
+          include: {
+            sessions: true,
+            subjects: true,
+            student: true,
+            tutor: { include: { user: true } },
+          },
+        },
       },
     });
     if (!offer || offer.status !== 'diterima') {
@@ -877,17 +958,27 @@ export class PengelolaService {
     }
     if (offer.pair) return draftFromPair(offer.pair);
     const registration = offer.registration;
-    const perWeek = registration.perWeek || offer.subjects.length || 1;
+    const offerSubjects = offer.subjects.map((row: any) => ({
+      id: row.subjectId,
+      name: row.subjectName,
+    }));
+    const perWeek = registration.perWeek || offerSubjects.length || 1;
     const days = registration.days.length ? registration.days : ['Senin'];
     const start = registration.startTime;
-    const sessions = Array.from({ length: perWeek }, (_, index) => ({
-      subject: offer.subjects[index % offer.subjects.length] ?? offer.subjects[0],
-      day: days[index] ?? days[0],
-      start,
-      end: addMinutesToTime(start, 90),
-    }));
+    const sessions = Array.from({ length: perWeek }, (_, index) => {
+      const subject =
+        offerSubjects[index % offerSubjects.length] ?? offerSubjects[0];
+      return {
+        subjectId: subject?.id,
+        subject: subject?.name ?? '',
+        day: days[index] ?? days[0],
+        start,
+        end: addMinutesToTime(start, offer.durationMinutes),
+      };
+    });
     return {
       offerId,
+      registrationId: registration.id,
       studentId: registration.studentId,
       student: {
         name: registration.studentName,
@@ -900,7 +991,15 @@ export class PengelolaService {
         name: offer.tutor.user.name,
         shortName: offer.tutor.shortName,
       },
-      subjects: offer.subjects,
+      subjectIds: offerSubjects.map((row: any) => row.id),
+      subjects: offerSubjects.map((row: any) => row.name),
+      sessionType: {
+        id: offer.sessionTypeId,
+        name: offer.sessionTypeName,
+        durationMinutes: offer.durationMinutes,
+        pricePerSession: offer.pricePerSession,
+        tutorHonorPerSession: offer.tutorHonorPerSession,
+      },
       requested: `${formatRequestedSchedule(registration)} · ${perWeek}× per minggu`,
       sessions,
       effectiveFrom: nextDateForDay(dayIndex(sessions[0].day)),
@@ -914,6 +1013,7 @@ export class PengelolaService {
         student: { include: { parent: true } },
         tutor: { include: { user: true } },
         sessions: true,
+        subjects: true,
       },
     });
     if (!pair) throw ApiException.notFound('Jadwal tidak ditemukan');
@@ -922,13 +1022,88 @@ export class PengelolaService {
 
   async saveSchedule(dto: SaveScheduleDto) {
     const draft = dto.draft as any;
-    const sessions = dto.sessions.map((session) => ({
-      subject: session.subject,
-      day: session.day,
-      start: session.start,
-      end: session.end,
-    }));
     const effectiveFrom = new Date(dto.effectiveFrom);
+
+    let existingPair: any = null;
+    if (draft.pairId) {
+      existingPair = await this.prisma.pair.findUnique({
+        where: { id: draft.pairId },
+        include: {
+          student: { include: { parent: true } },
+          tutor: { include: { user: true } },
+          sessions: true,
+          subjects: true,
+        },
+      });
+      if (!existingPair) throw ApiException.notFound('Jadwal tidak ditemukan');
+    }
+
+    const offer = draft.offerId
+      ? await this.prisma.tutorOffer.findUnique({
+          where: { id: draft.offerId },
+          include: {
+            registration: { include: { student: true, subjects: true } },
+            subjects: true,
+          },
+        })
+      : null;
+    const registrationId = draft.registrationId ?? offer?.registrationId;
+    const registration = registrationId
+      ? await this.prisma.registration.findUnique({
+          where: { id: registrationId },
+          include: { subjects: true },
+        })
+      : null;
+    if (!existingPair && !registration && !offer) {
+      throw ApiException.badRequest('Data jadwal tidak lengkap');
+    }
+
+    const sessionType = existingPair
+      ? {
+          id: existingPair.sessionTypeId,
+          name: existingPair.sessionTypeName,
+          durationMinutes: existingPair.durationMinutes,
+          pricePerSession: existingPair.pricePerSession,
+          tutorHonorPerSession: existingPair.tutorHonorPerSession,
+        }
+      : registration
+        ? {
+            id: registration.sessionTypeId,
+            name: registration.sessionTypeName,
+            durationMinutes: registration.durationMinutes,
+            pricePerSession: registration.pricePerSession,
+            tutorHonorPerSession: registration.tutorHonorPerSession,
+          }
+        : {
+            id: offer!.sessionTypeId,
+            name: offer!.sessionTypeName,
+            durationMinutes: offer!.durationMinutes,
+            pricePerSession: offer!.pricePerSession,
+            tutorHonorPerSession: offer!.tutorHonorPerSession,
+          };
+    const level =
+      existingPair?.student.level ??
+      registration?.level ??
+      offer?.registration.student?.level ??
+      'SMP';
+    const requestedSubjectIds = [
+      ...new Set(dto.sessions.map((session) => session.subjectId)),
+    ];
+    const subjectRows = await this.master.resolveSubjects(
+      requestedSubjectIds,
+      level,
+    );
+    const subjectById = new Map(subjectRows.map((row) => [row.id, row]));
+    const sessions = dto.sessions.map((session) => {
+      const subject = subjectById.get(session.subjectId)!;
+      return {
+        subjectId: subject.id,
+        subject: subject.name,
+        day: session.day,
+        start: session.start,
+        end: addMinutesToTime(session.start, sessionType.durationMinutes),
+      };
+    });
     const conflict = await this.findScheduleConflict(draft, sessions);
     if (conflict) {
       throw ApiException.conflict(
@@ -938,21 +1113,30 @@ export class PengelolaService {
       );
     }
 
+    const pairSubjectRows = (
+      (registration?.subjects ?? offer?.subjects ?? existingPair?.subjects ?? []) as any[]
+    ).map((row) => ({
+      subjectId: row.subjectId,
+      subjectName: row.subjectName,
+    }));
+
     let pair: any;
-    if (draft.pairId) {
+    if (existingPair) {
       pair = await this.prisma.pair.update({
-        where: { id: draft.pairId },
+        where: { id: existingPair.id },
         data: { effectiveFrom },
         include: {
           student: { include: { parent: true } },
           tutor: { include: { user: true } },
           sessions: true,
+          subjects: true,
         },
       });
       await this.prisma.pairSession.deleteMany({ where: { pairId: pair.id } });
       await this.prisma.pairSession.createMany({
         data: sessions.map((session) => ({
           pairId: pair.id,
+          subjectId: session.subjectId,
           subject: session.subject,
           day: session.day,
           dayOfWeek: dayIndex(session.day),
@@ -960,21 +1144,13 @@ export class PengelolaService {
           endTime: session.end,
         })),
       });
+      await this.prisma.pairSubject.deleteMany({ where: { pairId: pair.id } });
+      if (pairSubjectRows.length) {
+        await this.prisma.pairSubject.createMany({
+          data: pairSubjectRows.map((row) => ({ pairId: pair.id, ...row })),
+        });
+      }
     } else {
-      const offer = draft.offerId
-        ? await this.prisma.tutorOffer.findUnique({
-            where: { id: draft.offerId },
-            include: {
-              registration: { include: { student: true } },
-            },
-          })
-        : null;
-      const registrationId = draft.registrationId ?? offer?.registrationId;
-      const registration = registrationId
-        ? await this.prisma.registration.findUnique({
-            where: { id: registrationId },
-          })
-        : null;
       const studentId =
         registration?.studentId ??
         offer?.registration.studentId ??
@@ -999,16 +1175,32 @@ export class PengelolaService {
       if (!studentId || !draft.tutor?.id) {
         throw ApiException.badRequest('Data jadwal tidak lengkap');
       }
+      if (registration?.subjects?.length) {
+        await this.prisma.studentSubject.deleteMany({
+          where: { studentId },
+        });
+        await this.prisma.studentSubject.createMany({
+          data: registration.subjects.map((row: any) => ({
+            studentId,
+            subjectId: row.subjectId,
+          })),
+        });
+      }
       pair = await this.prisma.pair.create({
         data: {
           studentId,
           tutorId: draft.tutor.id,
           offerId: draft.offerId ?? null,
           registrationId: registrationId ?? null,
-          subjects: draft.subjects ?? [],
+          sessionTypeId: sessionType.id,
+          sessionTypeName: sessionType.name,
+          durationMinutes: sessionType.durationMinutes,
+          pricePerSession: sessionType.pricePerSession,
+          tutorHonorPerSession: sessionType.tutorHonorPerSession,
           effectiveFrom,
           sessions: {
             create: sessions.map((session) => ({
+              subjectId: session.subjectId,
               subject: session.subject,
               day: session.day,
               dayOfWeek: dayIndex(session.day),
@@ -1021,8 +1213,14 @@ export class PengelolaService {
           student: { include: { parent: true } },
           tutor: { include: { user: true } },
           sessions: true,
+          subjects: true,
         },
       });
+      if (pairSubjectRows.length) {
+        await this.prisma.pairSubject.createMany({
+          data: pairSubjectRows.map((row) => ({ pairId: pair.id, ...row })),
+        });
+      }
     }
     await this.syncLessons(pair.id);
     // BUG-27: `pair` dari update/create masih membawa `sessions` lama. Muat
@@ -1033,6 +1231,7 @@ export class PengelolaService {
         student: { include: { parent: true } },
         tutor: { include: { user: true } },
         sessions: true,
+        subjects: true,
       },
     });
     if (!saved) throw ApiException.notFound('Jadwal tidak ditemukan');
@@ -1068,7 +1267,7 @@ export class PengelolaService {
     whatsapp: string;
     email?: string;
     studentLevel?: string;
-    subjects?: string[];
+    subjectIds?: string[];
     district?: string;
     message?: string;
   }) {
@@ -1078,11 +1277,22 @@ export class PengelolaService {
         whatsapp: dto.whatsapp.trim(),
         email: dto.email?.trim().toLowerCase() || null,
         studentLevel: dto.studentLevel?.trim() || null,
-        subjects: dto.subjects ?? [],
         district: dto.district?.trim() || null,
         message: dto.message?.trim() || null,
       },
     });
+    const subjectRows = dto.subjectIds?.length
+      ? await this.master.resolveSubjects(dto.subjectIds)
+      : [];
+    if (subjectRows.length) {
+      await this.prisma.consultationSubject.createMany({
+        data: subjectRows.map((subject) => ({
+          consultationId: consultation.id,
+          subjectId: subject.id,
+          subjectName: subject.name,
+        })),
+      });
+    }
     await this.notifications.notifyRole('pengelola', {
       // Laporan #44 memakai jenis `pendaftaran` yang sudah ada di frontend.
       kind: 'pendaftaran',
@@ -1096,7 +1306,7 @@ export class PengelolaService {
   async consultations(status?: string) {
     const rows = await this.prisma.consultation.findMany({
       where: status ? { status } : undefined,
-      include: { student: true },
+      include: { student: true, subjects: true },
       orderBy: { createdAt: 'desc' },
     });
     return rows.map(serializeConsultation);
@@ -1114,7 +1324,7 @@ export class PengelolaService {
         ...(dto.status ? { status: dto.status } : {}),
         ...(dto.note !== undefined ? { note: dto.note.trim() || null } : {}),
       },
-      include: { student: true },
+      include: { student: true, subjects: true },
     });
     return serializeConsultation(updated);
   }
@@ -1166,7 +1376,7 @@ export class PengelolaService {
     const updated = await this.prisma.consultation.update({
       where: { id },
       data: { accountId: user.id, status: 'jadi_akun' },
-      include: { student: true },
+      include: { student: true, subjects: true },
     });
     const credentialDelivery = await this.credentials.issue(user);
     return {
@@ -1381,6 +1591,7 @@ export class PengelolaService {
         pair: {
           include: {
             sessions: true,
+            subjects: true,
             student: { include: { parent: true } },
             tutor: { include: { user: true } },
           },
@@ -1400,6 +1611,7 @@ export class PengelolaService {
         pair: {
           include: {
             sessions: true,
+            subjects: true,
             student: { include: { parent: true } },
             tutor: { include: { user: true } },
           },
@@ -1488,10 +1700,20 @@ export class PengelolaService {
             data: { start: target, end: targetEnd },
           });
         } else {
+          const pairSnapshot = await this.prisma.pair.findUnique({
+            where: { id: request.pairId },
+          });
           await this.prisma.lessonSession.create({
             data: {
               pairId: request.pairId,
+              subjectId: request.subjectId,
               subject: request.subject,
+              sessionTypeId: pairSnapshot?.sessionTypeId ?? '',
+              sessionTypeName: pairSnapshot?.sessionTypeName ?? '',
+              durationMinutes:
+                pairSnapshot?.durationMinutes ?? request.durationMinutes,
+              pricePerSession: pairSnapshot?.pricePerSession ?? 0,
+              tutorHonorPerSession: pairSnapshot?.tutorHonorPerSession ?? 0,
               start: target,
               end: targetEnd,
             },
@@ -1828,21 +2050,13 @@ export class PengelolaService {
     const months = await this.honorMonths();
     if (!recap) {
       const progress = await this.finalProgress(active);
-      const finals = await this.finalLessons(active);
-      const tutorIds = new Set(
-        finals.map((lesson) => lesson.pair.tutorId),
-      );
-      const tutors = await this.prisma.tutorProfile.findMany({
-        where: { id: { in: [...tutorIds] }, ratePerSession: null },
-        include: { user: true },
-      });
       return {
         state: 'belum_dihitung',
         months,
         month: active,
         final: progress.final,
         total: progress.total,
-        tutorsWithoutRate: tutors.map((tutor) => displayName(tutor.user?.name ?? '')),
+        tutorsWithoutRate: [],
       };
     }
     const honors = recap.lines.map(serializeHonorLine);
@@ -1897,7 +2111,23 @@ export class PengelolaService {
     );
     const grouped = new Map<
       string,
-      { tutorId: string; name: string; shortName: string; method: string; methodNote?: string | null; rate: number | null; subjects: Map<string, number> }
+      {
+        tutorId: string;
+        name: string;
+        shortName: string;
+        method: string;
+        methodNote?: string | null;
+        lines: Map<
+          string,
+          {
+            subject: string;
+            sessionType: string;
+            sessions: number;
+            rate: number;
+            amount: number;
+          }
+        >;
+      }
     >();
     for (const lesson of finals) {
       const tutor = lesson.pair.tutor;
@@ -1907,23 +2137,27 @@ export class PengelolaService {
         shortName: tutor.shortName,
         method: tutor.honorMethod,
         methodNote: tutor.honorMethodNote,
-        rate: tutor.ratePerSession,
-        subjects: new Map<string, number>(),
+        lines: new Map(),
       };
-      entry.subjects.set(
-        lesson.subject,
-        (entry.subjects.get(lesson.subject) ?? 0) + 1,
-      );
+      const rate = lesson.tutorHonorPerSession ?? 0;
+      const sessionType = lesson.sessionTypeName || 'Sesi';
+      const key = `${lesson.subject}||${sessionType}||${rate}`;
+      const line =
+        entry.lines.get(key) ??
+        {
+          subject: lesson.subject,
+          sessionType,
+          sessions: 0,
+          rate,
+          amount: 0,
+        };
+      line.sessions += 1;
+      line.amount += rate;
+      entry.lines.set(key, line);
       grouped.set(tutor.id, entry);
     }
     const skipped: string[] = [];
-    const honors = [...grouped.values()].filter((entry) => {
-      if (entry.rate === null) {
-        skipped.push(entry.name);
-        return false;
-      }
-      return true;
-    });
+    const honors = [...grouped.values()];
     const newTutorIds = new Set(honors.map((honor) => honor.tutorId));
     // BUG-22: baris yang sudah dikonfirmasi/dibayar tidak boleh hilang hanya
     // karena tutor tersebut tidak lagi masuk rekap baru.
@@ -1947,8 +2181,8 @@ export class PengelolaService {
     const totals = new Map(
       honors.map((honor) => [
         honor.tutorId,
-        [...honor.subjects.values()].reduce(
-          (sum, sessions) => sum + sessions * (honor.rate ?? 0),
+        [...honor.lines.values()].reduce(
+          (sum, line) => sum + line.amount,
           0,
         ),
       ]),
@@ -1967,11 +2201,12 @@ export class PengelolaService {
         await tx.honorLine.deleteMany({ where: { id: { in: staleIds } } });
       }
       for (const honor of honors) {
-        const lines = [...honor.subjects].map(([subject, sessions]) => ({
-          subject,
-          sessions,
-          rate: honor.rate ?? 0,
-          amount: sessions * (honor.rate ?? 0),
+        const lines = [...honor.lines.values()].map((line) => ({
+          subject: line.subject,
+          sessionType: line.sessionType,
+          sessions: line.sessions,
+          rate: line.rate,
+          amount: line.amount,
         }));
         const data = {
           name: honor.name,
@@ -2122,15 +2357,23 @@ export class PengelolaService {
     status?: string;
   }) {
     const rows = await this.prisma.tutorProfile.findMany({
-      include: { user: true },
+      include: { user: true, subjects: { include: { subject: true } } },
       orderBy: { createdAt: 'asc' },
     });
     const q = filter.query?.trim().toLowerCase();
     const filtered = rows.filter((tutor) => {
       const name = tutor.user?.name ?? '';
+      const subjectFilter = filter.subject?.trim().toLowerCase();
+      const matchesSubject =
+        !subjectFilter ||
+        (tutor.subjects ?? []).some(
+          (row: any) =>
+            row.subjectId === filter.subject ||
+            row.subject?.name?.toLowerCase() === subjectFilter,
+        );
       return (
         (!q || name.toLowerCase().includes(q)) &&
-        (!filter.subject || tutor.subjects.includes(filter.subject)) &&
+        matchesSubject &&
         (!filter.district || tutor.district === filter.district) &&
         (!filter.city || tutor.city === filter.city) &&
         (!filter.status || accountStatus(tutor.isActive) === filter.status)
@@ -2145,6 +2388,7 @@ export class PengelolaService {
       where: { id },
       include: {
         user: true,
+        subjects: { include: { subject: true } },
         pairs: {
           where: { status: 'aktif' },
           include: { sessions: true },
@@ -2169,17 +2413,18 @@ export class PengelolaService {
       lng: dto.lng,
       address: dto.address,
     });
-    const tutor = await this.prisma.tutorProfile.create({
+    const subjectIds = await this.master.validateSubjectIdsForTutor(
+      dto.subjectIds ?? [],
+    );
+    const created = await this.prisma.tutorProfile.create({
       data: {
         shortName: shortNameOf(name),
         initials: initials(name),
         education: dto.education,
-        subjects: dto.subjects,
         levels: dto.levels,
         days: dto.days,
         availableFrom: dto.from,
         availableUntil: dto.until,
-        ratePerSession: dto.rate,
         address: location.address,
         district: location.district,
         city: location.city,
@@ -2196,11 +2441,25 @@ export class PengelolaService {
           },
         },
       },
+      include: { user: true },
+    });
+    if (subjectIds.length) {
+      await this.prisma.tutorProfileSubject.createMany({
+        data: subjectIds.map((subjectId) => ({
+          tutorProfileId: created.id,
+          subjectId,
+        })),
+      });
+    }
+    const tutor = await this.prisma.tutorProfile.findUnique({
+      where: { id: created.id },
       include: {
         user: true,
+        subjects: { include: { subject: true } },
         pairs: { where: { status: 'aktif' }, include: { sessions: true } },
       },
     });
+    if (!tutor) throw ApiException.notFound('Tutor tidak ditemukan');
     const serialized = serializeTutor(tutor);
     const credentialDelivery = await this.credentials.issue(tutor.user);
     return { ...serialized, credentialDelivery };
@@ -2220,18 +2479,19 @@ export class PengelolaService {
       lng: dto.lng,
       address: dto.address,
     });
-    const tutor = await this.prisma.tutorProfile.update({
+    const subjectIds = await this.master.validateSubjectIdsForTutor(
+      dto.subjectIds ?? [],
+    );
+    await this.prisma.tutorProfile.update({
       where: { id },
       data: {
         shortName: shortNameOf(name),
         initials: initials(name),
         education: dto.education,
-        subjects: dto.subjects,
         levels: dto.levels,
         days: dto.days,
         availableFrom: dto.from,
         availableUntil: dto.until,
-        ratePerSession: dto.rate,
         address: location.address,
         district: location.district,
         city: location.city,
@@ -2245,11 +2505,27 @@ export class PengelolaService {
           },
         },
       },
+    });
+    await this.prisma.tutorProfileSubject.deleteMany({
+      where: { tutorProfileId: id },
+    });
+    if (subjectIds.length) {
+      await this.prisma.tutorProfileSubject.createMany({
+        data: subjectIds.map((subjectId) => ({
+          tutorProfileId: id,
+          subjectId,
+        })),
+      });
+    }
+    const tutor = await this.prisma.tutorProfile.findUnique({
+      where: { id },
       include: {
         user: true,
+        subjects: { include: { subject: true } },
         pairs: { where: { status: 'aktif' }, include: { sessions: true } },
       },
     });
+    if (!tutor) throw ApiException.notFound('Tutor tidak ditemukan');
     const serialized = serializeTutor(tutor);
     // BUG-02: mengubah data tutor tidak boleh menerbitkan kredensial baru;
     // reset password punya aksi sendiri (`resetAccountPassword`).
@@ -2307,6 +2583,7 @@ export class PengelolaService {
     const rows = await this.prisma.student.findMany({
       include: {
         parent: true,
+        subjects: { include: { subject: true } },
         pairs: {
           include: { tutor: { include: { user: true } } },
         },
@@ -2318,9 +2595,17 @@ export class PengelolaService {
       const haystack = [student.name, student.parent?.name ?? '']
         .join(' ')
         .toLowerCase();
+      const subjectFilter = filter.subject?.trim().toLowerCase();
+      const matchesSubject =
+        !subjectFilter ||
+        (student.subjects ?? []).some(
+          (row: any) =>
+            row.subjectId === filter.subject ||
+            row.subject?.name?.toLowerCase() === subjectFilter,
+        );
       return (
         (!q || haystack.includes(q)) &&
-        (!filter.subject || student.subjects.includes(filter.subject)) &&
+        matchesSubject &&
         (!filter.district || student.district === filter.district) &&
         (!filter.city || student.city === filter.city) &&
         (!filter.status || accountStatus(student.isActive) === filter.status)
@@ -2335,6 +2620,7 @@ export class PengelolaService {
       where: { id },
       include: {
         parent: { include: { _count: { select: { students: true } } } },
+        subjects: { include: { subject: true } },
         // Temuan #36b: `lessons` hanya dari pasangan aktif. Sebelumnya pasangan
         // yang sudah selesai ikut terhitung sehingga frontend memakai
         // `lessons.length` dan salah memblokir penonaktifan siswa.
@@ -2491,7 +2777,6 @@ export class PengelolaService {
           userId: user.id,
           shortName: shortNameOf(name),
           initials: initials(name),
-          subjects: [],
           levels: [],
           days: [],
           address: location.address ?? null,
@@ -2830,26 +3115,20 @@ export class PengelolaService {
       const finals = await this.finalLessons(active);
       const grouped = new Map<
         string,
-        { rate: number | null; sessions: number }
+        { total: number; sessions: number }
       >();
       for (const lesson of finals) {
         const tutor = lesson.pair.tutor;
-        const entry = grouped.get(tutor.id) ?? {
-          rate: tutor.ratePerSession,
-          sessions: 0,
-        };
+        const entry = grouped.get(tutor.id) ?? { total: 0, sessions: 0 };
         entry.sessions += 1;
+        entry.total += lesson.tutorHonorPerSession ?? 0;
         grouped.set(tutor.id, entry);
       }
       const entries = [...grouped.values()];
-      const priced = entries.filter((entry) => entry.rate !== null);
       honor = {
-        total: priced.reduce(
-          (sum, entry) => sum + entry.sessions * (entry.rate ?? 0),
-          0,
-        ),
+        total: entries.reduce((sum, entry) => sum + entry.total, 0),
         sessions: entries.reduce((sum, entry) => sum + entry.sessions, 0),
-        tutors: priced.length,
+        tutors: entries.length,
         calculated: false,
       };
       honorPaid = { amount: 0, tutors: 0 };
@@ -2928,15 +3207,7 @@ export class PengelolaService {
     };
   }
 
-  // ---------- Tarif & penerbitan tagihan (temuan #42) ----------
-
-  tariffs() {
-    return this.billing.tariffs();
-  }
-
-  saveTariffs(rates: TariffInput[]) {
-    return this.billing.saveTariffs(rates);
-  }
+  // ---------- Penerbitan tagihan (temuan #42) ----------
 
   issueBills(month?: string) {
     return this.billing.issue(month);
@@ -3389,6 +3660,10 @@ export class PengelolaService {
       },
     });
     const takenSlot = slots.length ? requestedSlots[0] : null;
+    const subjectRows = (registration.subjects ?? []).map((row: any) => ({
+      id: row.subjectId,
+      name: row.subjectName,
+    }));
     return {
       registration: serializePengelolaRegistration(registration),
       registrationId: registration.id,
@@ -3402,11 +3677,18 @@ export class PengelolaService {
         name: tutor.user.name,
         shortName: tutor.shortName,
       },
-      subjects: registration.subjects,
+      subjectRows,
+      subjects: subjectRows.map((row: any) => row.name),
+      sessionType: {
+        id: registration.sessionTypeId,
+        name: registration.sessionTypeName,
+        durationMinutes: registration.durationMinutes,
+        pricePerSession: registration.pricePerSession,
+        tutorHonorPerSession: registration.tutorHonorPerSession,
+      },
       schedule: formatRequestedSchedule(registration),
       location: formatShortAddress(registration.address).split(',')[0],
       distanceKm,
-      rate: tutor.ratePerSession ?? 0,
       takenSlot,
     };
   }
@@ -3614,7 +3896,13 @@ export class PengelolaService {
         seenStarts.add(start.getTime());
         rows.push({
           pairId,
+          subjectId: session.subjectId,
           subject: session.subject,
+          sessionTypeId: pair.sessionTypeId,
+          sessionTypeName: pair.sessionTypeName,
+          durationMinutes: pair.durationMinutes,
+          pricePerSession: pair.pricePerSession,
+          tutorHonorPerSession: pair.tutorHonorPerSession,
           start,
           end: dateAtTime(date, session.endTime),
         });
@@ -3712,16 +4000,21 @@ function evaluateTutor(
   maxDistanceKm = DEFAULT_MAX_DISTANCE_KM,
 ) {
   const level = registration.level;
-  const subjects = registration.subjects;
+  const registrationSubjects = (registration.subjects ?? []) as any[];
+  const subjects = registrationSubjects.map((row) => row.subjectName);
   const days = registration.days;
   const startTime = registration.startTime;
+  const durationMinutes = registration.durationMinutes ?? 90;
   const teachesLevel = tutor.levels.includes(level);
-  const covered = teachesLevel
-    ? subjects.filter((subject: string) => tutor.subjects.includes(subject))
-    : [];
-  const missing = subjects.filter(
-    (subject: string) => !covered.includes(subject),
+  const tutorSubjectIds = new Set(
+    (tutor.subjects ?? []).map((row: any) => row.subjectId ?? row.subject?.id),
   );
+  const covered = teachesLevel
+    ? registrationSubjects
+        .filter((row) => tutorSubjectIds.has(row.subjectId))
+        .map((row) => row.subjectName)
+    : [];
+  const missing = subjects.filter((subject: string) => !covered.includes(subject));
   const subjectCriterion =
     missing.length === 0
       ? { label: `${joinAnd(subjects)} ${level}`, met: true }
@@ -3734,13 +4027,16 @@ function evaluateTutor(
   const start = timeToMinutes(startTime);
   const fitsTime =
     start >= timeToMinutes(tutor.availableFrom) &&
-    start + 90 <= timeToMinutes(tutor.availableUntil);
+    start + durationMinutes <= timeToMinutes(tutor.availableUntil);
   const availableDays = fitsTime
     ? days.filter((day: string) => tutor.days.includes(day))
     : [];
   // Temuan #19: hari yang tersedia tapi slotnya sudah terisi pasangan aktif
   // ditandai belum cocok, supaya pengelola tidak memilih tutor yang bentrok.
-  const requested = { start: startTime, end: addMinutesToTime(startTime, 90) };
+  const requested = {
+    start: startTime,
+    end: addMinutesToTime(startTime, durationMinutes),
+  };
   const bookedDays = new Set<string>(
     (tutor.pairs ?? [])
       .flatMap((pair: any) => pair.sessions ?? [])
@@ -3805,6 +4101,7 @@ function evaluateTutor(
 
 function draftFromPair(pair: any) {
   const sessions = pair.sessions.map((session: any) => ({
+    subjectId: session.subjectId,
     subject: session.subject,
     day: session.day,
     start: session.startTime,
@@ -3813,6 +4110,7 @@ function draftFromPair(pair: any) {
   const next = sessions[0]
     ? nextDateForDay(dayIndex(sessions[0].day))
     : new Date();
+  const pairSubjects = (pair.subjects ?? []) as any[];
   return {
     pairId: pair.id,
     offerId: pair.offerId ?? undefined,
@@ -3828,7 +4126,15 @@ function draftFromPair(pair: any) {
       name: pair.tutor.user.name,
       shortName: pair.tutor.shortName,
     },
-    subjects: pair.subjects,
+    subjectIds: pairSubjects.map((row) => row.subjectId),
+    subjects: pairSubjects.map((row) => row.subjectName),
+    sessionType: {
+      id: pair.sessionTypeId,
+      name: pair.sessionTypeName,
+      durationMinutes: pair.durationMinutes,
+      pricePerSession: pair.pricePerSession,
+      tutorHonorPerSession: pair.tutorHonorPerSession,
+    },
     sessions,
     effectiveFrom: pair.effectiveFrom < new Date() ? next : pair.effectiveFrom,
   };
@@ -4006,7 +4312,8 @@ function serializeConsultation(row: any) {
     whatsapp: row.whatsapp,
     email: row.email ?? '',
     studentLevel: row.studentLevel ?? '',
-    subjects: row.subjects ?? [],
+    subjectIds: (row.subjects ?? []).map((subject: any) => subject.subjectId),
+    subjects: (row.subjects ?? []).map((subject: any) => subject.subjectName),
     district: row.district ?? '',
     message: row.message ?? '',
     status: row.status,

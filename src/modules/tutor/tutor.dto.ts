@@ -40,7 +40,7 @@ export class TutorChangeDto {
   // PairSession. Salah satu wajib ada.
   @IsString() @IsOptional() routineId?: string;
   @IsString() @IsOptional() sessionId?: string;
-  @IsString() @IsOptional() subject?: string;
+  @IsString() @IsOptional() subjectId?: string;
   @IsString() @MinLength(1) scope!: string;
   @IsString() @MinLength(1) day!: string;
   @IsString() @MinLength(1) startTime!: string;
@@ -61,7 +61,7 @@ export class TutorAvailabilityDto {
   @IsArray() @IsString({ each: true }) @IsOptional() days?: string[];
   @IsString() @IsOptional() availableFrom?: string;
   @IsString() @IsOptional() availableUntil?: string;
-  @IsArray() @IsString({ each: true }) @IsOptional() subjects?: string[];
+  @IsArray() @IsString({ each: true }) @IsOptional() subjectIds?: string[];
   @IsArray() @IsString({ each: true }) @IsOptional() levels?: string[];
 }
 

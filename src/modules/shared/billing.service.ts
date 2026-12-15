@@ -7,17 +7,6 @@ import { withSequentialNumber } from '../../common/sequential-number';
 import { env } from '../../config/env';
 import { monthEnd, monthKey, monthStart } from '../../common/utils';
 
-const LEVELS = ['SD', 'SMP', 'SMA'] as const;
-
-export interface TariffInput {
-  level: string;
-  subject?: string | null;
-  pricePerSession: number;
-}
-
-const levelOf = (grade: string, level?: string) =>
-  (level ?? grade.split(/\s+/)[1] ?? 'SMP').toUpperCase();
-
 /**
  * Temuan #42: tarif per sesi ke wali dan penerbitan tagihan bulanan.
  *
@@ -35,78 +24,6 @@ export class BillingService {
     private readonly prisma: PrismaService,
     private readonly notifications: NotificationsService,
   ) {}
-
-  // ---------------------------------------------------------------------
-  // Tarif
-  // ---------------------------------------------------------------------
-
-  async tariffs() {
-    const rows = await this.prisma.tariff.findMany({
-      orderBy: [{ level: 'asc' }, { subject: 'asc' }],
-    });
-    return {
-      rates: rows.map((row) => ({
-        level: row.level,
-        subject: row.subject,
-        pricePerSession: row.pricePerSession,
-      })),
-    };
-  }
-
-  async saveTariffs(rates: TariffInput[]) {
-    if (!Array.isArray(rates)) {
-      throw ApiException.unprocessable('Daftar tarif wajib berupa larik', [
-        { field: 'rates', message: 'Daftar tarif wajib berupa larik' },
-      ]);
-    }
-    for (const [index, rate] of rates.entries()) {
-      if (!LEVELS.includes(rate.level as (typeof LEVELS)[number])) {
-        throw ApiException.unprocessable(
-          `Jenjang tarif ke-${index + 1} tidak dikenal`,
-          [
-            {
-              field: `rates.${index}.level`,
-              message: `Jenjang harus salah satu dari: ${LEVELS.join(', ')}`,
-            },
-          ],
-        );
-      }
-      if (
-        !Number.isInteger(rate.pricePerSession) ||
-        rate.pricePerSession <= 0
-      ) {
-        throw ApiException.unprocessable(
-          `Tarif ke-${index + 1} tidak valid`,
-          [
-            {
-              field: `rates.${index}.pricePerSession`,
-              message: 'Tarif per sesi harus bilangan bulat lebih dari 0',
-            },
-          ],
-        );
-      }
-    }
-    // `subject` null berarti tarif berlaku untuk semua mapel jenjang itu;
-    // Prisma tidak menerima null pada kunci unik gabungan, jadi cari dulu.
-    for (const rate of rates) {
-      const subject = rate.subject?.trim() || null;
-      const pricePerSession = rate.pricePerSession;
-      const existing = await this.prisma.tariff.findFirst({
-        where: { level: rate.level, subject },
-      });
-      if (existing) {
-        await this.prisma.tariff.update({
-          where: { id: existing.id },
-          data: { pricePerSession },
-        });
-      } else {
-        await this.prisma.tariff.create({
-          data: { level: rate.level, subject, pricePerSession },
-        });
-      }
-    }
-    return this.tariffs();
-  }
 
   // ---------------------------------------------------------------------
   // Penerbitan tagihan
@@ -127,20 +44,6 @@ export class BillingService {
         sessions: true,
       },
     });
-    const rates = await this.prisma.tariff.findMany();
-    const rateFor = (level: string, subject: string) => {
-      const exact = rates.find(
-        (row) =>
-          row.level === level &&
-          row.subject?.toLowerCase() === subject.toLowerCase(),
-      );
-      if (exact) return exact.pricePerSession;
-      const levelRate = rates.find(
-        (row) => row.level === level && !row.subject,
-      );
-      return levelRate?.pricePerSession ?? env.defaultPricePerSession;
-    };
-
     const skipped: { studentId: string; reason: string }[] = [];
     let created = 0;
 
@@ -180,19 +83,24 @@ export class BillingService {
         continue;
       }
 
-      const level = levelOf(student.grade ?? '', student.level ?? undefined);
-      const perSubject = new Map<string, number>();
+      const perSubject = new Map<
+        string,
+        { subject: string; sessionTypeName: string; sessions: number; unitPrice: number }
+      >();
       for (const session of held) {
-        perSubject.set(
-          session.subject,
-          (perSubject.get(session.subject) ?? 0) + 1,
-        );
+        const key = `${session.subject}||${session.sessionTypeName}||${session.pricePerSession}`;
+        const row =
+          perSubject.get(key) ??
+          {
+            subject: session.subject,
+            sessionTypeName: session.sessionTypeName,
+            sessions: 0,
+            unitPrice: session.pricePerSession,
+          };
+        row.sessions += 1;
+        perSubject.set(key, row);
       }
-      const items = [...perSubject].map(([subject, sessions]) => ({
-        subject,
-        sessions,
-        unitPrice: rateFor(level, subject),
-      }));
+      const items = [...perSubject.values()];
       const total = items.reduce(
         (sum, item) => sum + item.sessions * item.unitPrice,
         0,

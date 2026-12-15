@@ -1,4 +1,5 @@
 import { monthStart } from '../../common/utils';
+import { subjectIdsOf, subjectNames } from './master-data.service';
 
 /**
  * Serializer Data Master, Manajemen Akun, dan Laporan Keuangan.
@@ -41,7 +42,8 @@ export function serializeTutor(tutor: any) {
     // Temuan #52: foto tutor tampil di Data Master & layar penawaran.
     avatarUrl: tutor.user?.avatarUrl ?? null,
     education: tutor.education ?? '',
-    subjects: tutor.subjects ?? [],
+    subjectIds: subjectIdsOf(tutor.subjects),
+    subjects: subjectNames(tutor.subjects),
     levels: tutor.levels ?? [],
     days: tutor.days ?? [],
     from: tutor.availableFrom ?? '15.00',
@@ -51,7 +53,6 @@ export function serializeTutor(tutor: any) {
     city: tutor.city ?? '',
     lat: tutor.lat ?? null,
     lng: tutor.lng ?? null,
-    rate: tutor.ratePerSession ?? null,
     pickup: pickupMethod(tutor.honorMethod),
     joinedAt: tutor.user?.createdAt ?? tutor.createdAt,
     activeStudents: stats.activeStudents,
@@ -66,13 +67,13 @@ export function serializeTutorRow(tutor: any) {
     name: tutor.user?.name ?? '',
     // TL-9: selalu kirim avatarUrl agar FE bisa membedakan null vs tidak ada.
     avatarUrl: tutor.user?.avatarUrl ?? null,
-    subjects: tutor.subjects ?? [],
+    subjectIds: subjectIdsOf(tutor.subjects),
+    subjects: subjectNames(tutor.subjects),
     levels: tutor.levels ?? [],
     district: tutor.district ?? '',
     city: tutor.city ?? '',
     lat: tutor.lat ?? null,
     lng: tutor.lng ?? null,
-    rate: tutor.ratePerSession ?? null,
     status: accountStatus(tutor.isActive),
   };
 }
@@ -101,7 +102,8 @@ export function serializeStudent(student: any) {
     city: student.city ?? '',
     lat: student.lat ?? null,
     lng: student.lng ?? null,
-    subjects: student.subjects ?? [],
+    subjectIds: subjectIdsOf(student.subjects),
+    subjects: subjectNames(student.subjects),
     needs: student.needs ?? '',
     guardian: {
       name: student.parent?.name ?? '',
@@ -130,7 +132,8 @@ export function serializeStudentRow(student: any) {
     id: student.id,
     name: student.name,
     grade: gradeLabel(student.grade, student.level),
-    subjects: student.subjects ?? [],
+    subjectIds: subjectIdsOf(student.subjects),
+    subjects: subjectNames(student.subjects),
     ...(student.lat != null ? { lat: student.lat } : {}),
     ...(student.lng != null ? { lng: student.lng } : {}),
     status: accountStatus(student.isActive),
@@ -252,6 +255,7 @@ export function serializeStudentBill(bill: any) {
     dueDate: bill.dueDate,
     items: (bill.items ?? []).map((item: any) => ({
       subject: item.subject,
+      sessionType: item.sessionTypeName ?? '',
       sessions: item.sessions,
       unitPrice: item.unitPrice,
     })),

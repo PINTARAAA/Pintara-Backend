@@ -12,6 +12,7 @@ import {
 } from '../shared/serializers';
 import { GeocodingService } from '../../infrastructure/geocoding/geocoding.service';
 import { ApiException } from '../../common/errors';
+import { MasterDataService, subjectNames } from '../shared/master-data.service';
 import {
   addDays,
   DAY_NAMES,
@@ -44,6 +45,7 @@ export class TutorService {
     private readonly offers: OffersService,
     private readonly honor: HonorService,
     private readonly geocoding: GeocodingService,
+    private readonly master: MasterDataService,
   ) {}
 
   private lessonInclude = {
@@ -59,6 +61,7 @@ export class TutorService {
         student: { include: { parent: true } },
         tutor: { include: { user: true } },
         sessions: true,
+        subjects: true,
       },
     },
   } as const;
@@ -203,14 +206,15 @@ export class TutorService {
         days: tutor.days,
         availableFrom: tutor.availableFrom,
         availableUntil: tutor.availableUntil,
-        subjects: tutor.subjects,
+        subjectIds: tutor.subjects.map((row: any) => row.subjectId),
+        subjects: subjectNames(tutor.subjects),
         levels: tutor.levels,
       },
       teaching: {
-        subjects: tutor.subjects,
+        subjectIds: tutor.subjects.map((row: any) => row.subjectId),
+        subjects: subjectNames(tutor.subjects),
         levels: tutor.levels.join('–'),
         availability: `${tutor.days.join('–')}, ${tutor.availableFrom}–${tutor.availableUntil}`,
-        rate: tutor.ratePerSession ?? 0,
       },
       lbbContact: contact,
       appVersion: version,
@@ -671,7 +675,11 @@ export class TutorService {
             ? { OR: [{ sessions: { some: { id: dto.routineId } } }, { id: dto.routineId }] }
             : {}),
       },
-      include: { student: { include: { parent: true } }, sessions: true },
+      include: {
+        student: { include: { parent: true } },
+        sessions: true,
+        subjects: true,
+      },
     });
     if (!pair) throw ApiException.notFound('Jadwal tidak ditemukan');
     // Sesi asal: eksplisit bila dipilih, selain itu mapel yang diminta
@@ -680,10 +688,16 @@ export class TutorService {
       pair.sessions.find(
         (session) => session.id === (dto.sessionId ?? dto.routineId),
       ) ??
-      (dto.subject
-        ? pair.sessions.find((session) => session.subject === dto.subject)
+      (dto.subjectId
+        ? pair.sessions.find(
+            (session) =>
+              session.subjectId === dto.subjectId ||
+              session.subject === dto.subjectId,
+          )
         : undefined) ??
-      pair.sessions.find((session) => session.subject === pair.subjects[0]) ??
+      pair.sessions.find(
+        (session) => session.subject === subjectNames(pair.subjects)[0],
+      ) ??
       pair.sessions[0];
     // Satu pengajuan terbuka per sesi, sama seperti wali.
     if (routine) {
@@ -712,7 +726,8 @@ export class TutorService {
         routineId: routine?.id ?? null,
         studentId: pair.studentId,
         tutorId: tutor.id,
-        subject: routine?.subject ?? pair.subjects[0] ?? '',
+        subjectId: routine?.subjectId ?? pair.sessions[0]?.subjectId ?? (pair.subjects[0]?.subjectId ?? ''),
+        subject: routine?.subject ?? subjectNames(pair.subjects)[0] ?? '',
         durationMinutes: routine
           ? timeToMinutes(routine.endTime) - timeToMinutes(routine.startTime)
           : 90,
@@ -843,7 +858,7 @@ export class TutorService {
       days?: string[];
       availableFrom?: string;
       availableUntil?: string;
-      subjects?: string[];
+      subjectIds?: string[];
       levels?: string[];
     },
   ) {
@@ -911,16 +926,32 @@ export class TutorService {
       );
     }
 
-    await this.prisma.tutorProfile.update({
-      where: { id: tutor.id },
-      data: {
-        days,
-        availableFrom: from,
-        availableUntil: until,
-        ...(dto.subjects ? { subjects: dto.subjects } : {}),
-        ...(dto.levels ? { levels: dto.levels } : {}),
-        ...(dto.availableFrom || dto.availableUntil ? {} : {}),
-      },
+    const subjectIds = dto.subjectIds
+      ? await this.master.validateSubjectIdsForTutor(dto.subjectIds)
+      : null;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.tutorProfile.update({
+        where: { id: tutor.id },
+        data: {
+          days,
+          availableFrom: from,
+          availableUntil: until,
+          ...(dto.levels ? { levels: dto.levels } : {}),
+        },
+      });
+      if (subjectIds) {
+        await tx.tutorProfileSubject.deleteMany({
+          where: { tutorProfileId: tutor.id },
+        });
+        if (subjectIds.length) {
+          await tx.tutorProfileSubject.createMany({
+            data: subjectIds.map((subjectId) => ({
+              tutorProfileId: tutor.id,
+              subjectId,
+            })),
+          });
+        }
+      }
     });
     await this.notifications.notifyRole('pengelola', {
       kind: 'akun',
@@ -1016,9 +1047,9 @@ function subjectForSession(session: any): string {
   const sibling = sameSlot ?? siblings.find((item: any) => (item.subject ?? '').trim());
   const fromSibling = (sibling?.subject ?? '').trim();
   if (fromSibling) return fromSibling;
-  const pairSubjects: string[] = (session.pair?.subjects ?? [])
-    .map((subject: string) => (subject ?? '').trim())
-    .filter(Boolean);
+  const pairSubjects = subjectNames(session.pair?.subjects).map((subject) =>
+    subject.trim(),
+  ).filter(Boolean);
   return pairSubjects[0] ?? 'Mata pelajaran';
 }
 

@@ -48,7 +48,10 @@ export class AccessService {
   async tutorProfile(userId: string) {
     const tutor = await this.prisma.tutorProfile.findUnique({
       where: { userId },
-      include: { user: true },
+      include: {
+        user: true,
+        subjects: { include: { subject: true } },
+      },
     });
     if (!tutor) throw ApiException.forbidden('Profil tutor tidak ditemukan');
     return tutor;

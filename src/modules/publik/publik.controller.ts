@@ -13,6 +13,7 @@ import { AuthUser, CurrentUser, Public, Roles } from '../../common/decorators';
 import { ConsultationDto, UpdateConsultationDto } from './publik.dto';
 import { PengelolaService } from '../pengelola/pengelola.service';
 import { env } from '../../config/env';
+import { MasterDataService } from '../shared/master-data.service';
 
 /**
  * Temuan #44: formulir konsultasi calon wali dari landing page.
@@ -22,7 +23,22 @@ import { env } from '../../config/env';
  */
 @Controller('publik')
 export class PublikController {
-  constructor(private readonly pengelola: PengelolaService) {}
+  constructor(
+    private readonly pengelola: PengelolaService,
+    private readonly master: MasterDataService,
+  ) {}
+
+  @Public()
+  @Get('mata-pelajaran')
+  subjects(@Query('level') level?: string) {
+    return this.master.subjects(true, level);
+  }
+
+  @Public()
+  @Get('jenis-sesi')
+  sessionTypes() {
+    return this.master.sessionTypes(true);
+  }
 
   @Public()
   @Throttle({
@@ -39,7 +55,10 @@ export class PublikController {
 @Roles('pengelola')
 @Controller('pengelola')
 export class ConsultationController {
-  constructor(private readonly pengelola: PengelolaService) {}
+  constructor(
+    private readonly pengelola: PengelolaService,
+    private readonly master: MasterDataService,
+  ) {}
 
   @Get('konsultasi')
   list(@Query('status') status?: string) {

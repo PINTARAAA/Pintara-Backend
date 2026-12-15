@@ -1,5 +1,14 @@
 import { dayName, initials, monthStart } from '../../common/utils';
 import { serializeBillPayment } from './pengelola.serializers';
+import { subjectIdsOf, subjectNames } from './master-data.service';
+
+const sessionTypeSnapshot = (row: any) => ({
+  id: row.sessionTypeId,
+  name: row.sessionTypeName,
+  durationMinutes: row.durationMinutes,
+  pricePerSession: row.pricePerSession,
+  tutorHonorPerSession: row.tutorHonorPerSession,
+});
 
 export function serializeAttendanceSession(session: any) {
   const record = session.attendance;
@@ -9,7 +18,9 @@ export function serializeAttendanceSession(session: any) {
     id: session.id,
     studentId: pair?.student?.id,
     studentName: pair?.student?.name,
+    subjectId: session.subjectId,
     subject: session.subject,
+    sessionType: session.sessionTypeName ?? '',
     start: session.start,
     end: session.end,
     tutor: {
@@ -79,7 +90,9 @@ export function serializeTutorSession(session: any) {
   const tutorName = pair?.tutor?.user?.name ?? '';
   return {
     id: session.id,
+    subjectId: session.subjectId,
     subject: session.subject,
+    sessionType: session.sessionTypeName ?? '',
     // Dipakai layar pengelola yang melihat presensi semua tutor (temuan #31).
     ...(tutorName
       ? { tutor: { name: tutorName, initials: initials(tutorName) } }
@@ -188,7 +201,9 @@ export function serializeRegistrationForWali(registration: any, contact: any) {
     number: registration.number,
     studentName: registration.studentName,
     grade: `${registration.grade} ${registration.level}`,
-    subjects: registration.subjects,
+    subjectIds: subjectIdsOf(registration.subjects),
+    subjects: subjectNames(registration.subjects),
+    sessionType: sessionTypeSnapshot(registration),
     days: registration.days,
     startTime: registration.startTime,
     ...(registration.lat != null ? { lat: registration.lat } : {}),
@@ -267,7 +282,9 @@ export function serializePengelolaRegistration(registration: any) {
       email: registration.parentEmail ?? registration.parent?.email ?? '',
     },
     needs: {
-      subjects: registration.subjects,
+      subjectIds: subjectIdsOf(registration.subjects),
+      subjects: subjectNames(registration.subjects),
+      sessionType: sessionTypeSnapshot(registration),
       perWeek: registration.perWeek,
       days: registration.days,
       startTime: registration.startTime,
@@ -335,11 +352,12 @@ export function serializeOffer(offer: any) {
       shortName: offer.tutor?.shortName ?? '',
       avatarUrl: offer.tutor?.user?.avatarUrl ?? null,
     },
-    subjects: offer.subjects,
+    subjectIds: subjectIdsOf(offer.subjects),
+    subjects: subjectNames(offer.subjects),
+    sessionType: sessionTypeSnapshot(offer),
     schedule: offer.schedule,
     location: offer.location,
     distanceKm: offer.distanceKm,
-    rate: offer.rate,
     ...(offer.message ? { message: offer.message } : {}),
     sentAt: offer.sentAt,
     status: offer.status,
@@ -374,8 +392,11 @@ export function serializePair(pair: any) {
       shortName: pair.tutor?.shortName ?? '',
       avatarUrl: pair.tutor?.user?.avatarUrl ?? null,
     },
-    subjects: pair.subjects,
+    subjectIds: subjectIdsOf(pair.subjects),
+    subjects: subjectNames(pair.subjects),
+    sessionType: sessionTypeSnapshot(pair),
     sessions: (pair.sessions ?? []).map((session: any) => ({
+      subjectId: session.subjectId,
       subject: session.subject,
       day: session.day ?? dayName(session.dayOfWeek),
       start: session.startTime,
@@ -391,6 +412,7 @@ export function serializeChangeRequest(request: any) {
     id: request.id,
     routineId: request.routineId ?? request.pair?.sessions?.[0]?.id ?? request.pairId,
     studentId: request.studentId,
+    subjectId: request.subjectId,
     subject: request.subject,
     tutor: {
       name: request.tutor?.user?.name ?? '',
@@ -425,6 +447,7 @@ export function serializeBill(bill: any) {
     dueDate: bill.dueDate,
     items: (bill.items ?? []).map((item: any) => ({
       subject: item.subject,
+      sessionType: item.sessionTypeName ?? '',
       sessions: item.sessions,
       unitPrice: item.unitPrice,
     })),

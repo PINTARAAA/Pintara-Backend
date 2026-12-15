@@ -13,6 +13,7 @@ import {
 import { FileInterceptor } from '@nestjs/platform-express';
 import { AuthUser, CurrentUser, Roles } from '../../common/decorators';
 import { TutorService } from './tutor.service';
+import { MasterDataService } from '../shared/master-data.service';
 import {
   AttendanceDto,
   ClarificationDto,
@@ -27,7 +28,20 @@ import {
 @Roles('tutor')
 @Controller('tutor')
 export class TutorController {
-  constructor(private readonly tutor: TutorService) {}
+  constructor(
+    private readonly tutor: TutorService,
+    private readonly master: MasterDataService,
+  ) {}
+
+  @Get('mata-pelajaran')
+  subjects(@Query('level') level?: string) {
+    return this.master.subjects(true, level);
+  }
+
+  @Get('jenis-sesi')
+  sessionTypes() {
+    return this.master.sessionTypes(true);
+  }
 
   @Get('dashboard')
   dashboard(@CurrentUser() user: AuthUser) {

@@ -13,163 +13,168 @@ datasource db {
 }
 
 model User {
-  id           String   @id @default(cuid())
-  name         String
-  username     String   @unique
-  email        String?  @unique
-  passwordHash String
-  role         String // wali | tutor | pengelola
-  whatsapp     String?
+  id                         String    @id @default(cuid())
+  name                       String
+  username                   String    @unique
+  email                      String?   @unique
+  passwordHash               String
+  role                       String // wali | tutor | pengelola
+  whatsapp                   String?
   // Lokasi akun (wali, pengelola/admin). Tutor memakai TutorProfile.
-  address      String?
-  district     String?
-  city         String?
-  lat          Float?
-  lng          Float?
-  isActive     Boolean  @default(true)
-  avatarUrl    String?
+  address                    String?
+  district                   String?
+  city                       String?
+  lat                        Float?
+  lng                        Float?
+  isActive                   Boolean   @default(true)
+  avatarUrl                  String?
   // Temuan #52: simpan referensi berkas agar foto lama bisa dihapus saat
   // diganti/dihapus, bukan hanya URL-nya.
-  avatarFileId String?
+  avatarFileId               String?
   // Temuan #36: password sementara wajib diganti saat pertama masuk.
-  mustChangePassword Boolean @default(false)
+  mustChangePassword         Boolean   @default(false)
   // BUG-04: kredensial lupa-password berlaku berdampingan dengan password lama
   // agar permintaan reset tidak mengunci pemilik akun. Kedaluwarsa otomatis.
   temporaryPasswordHash      String?
   temporaryPasswordExpiresAt DateTime?
-  lastLoginAt  DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  lastLoginAt                DateTime?
+  createdAt                  DateTime  @default(now())
+  updatedAt                  DateTime  @updatedAt
 
-  students          Student[]          @relation("ParentStudents")
-  registrations     Registration[]
-  tutorProfile      TutorProfile?
-  notifications     Notification[]
-  uploadedFiles     File[]
-  finalizedRecords  AttendanceRecord[] @relation("FinalizedAttendance")
-  avatarFile        File?              @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: SetNull)
+  students           Student[]              @relation("ParentStudents")
+  registrations      Registration[]
+  tutorProfile       TutorProfile?
+  notifications      Notification[]
+  uploadedFiles      File[]
+  finalizedRecords   AttendanceRecord[]     @relation("FinalizedAttendance")
+  avatarFile         File?                  @relation("UserAvatar", fields: [avatarFileId], references: [id], onDelete: SetNull)
   decidedCorrections AttendanceCorrection[] @relation("CorrectionDecision")
-  stopRequests      StopRequest[]      @relation("ParentStopRequests")
-  decidedStops      StopRequest[]      @relation("StopDecision")
+  stopRequests       StopRequest[]          @relation("ParentStopRequests")
+  decidedStops       StopRequest[]          @relation("StopDecision")
 
   @@index([role])
   @@index([isActive])
 }
 
 model Student {
-  id        String    @id @default(cuid())
-  parentId  String
-  name      String
+  id         String           @id @default(cuid())
+  parentId   String
+  name       String
   salutation String?
-  grade     String // "8"
-  level     String // SD | SMP | SMA
-  school    String?
-  address   String?
-  district  String?
-  city      String?
-  lat       Float?
-  lng       Float?
-  subjects  String[]  @default([])
-  needs     String?
-  gender    String?
-  birthDate DateTime?
-  isActive  Boolean   @default(true)
-  endedAt   DateTime?
-  createdAt DateTime  @default(now())
-  updatedAt DateTime  @updatedAt
+  grade      String // "8"
+  level      String // SD | SMP | SMA
+  school     String?
+  address    String?
+  district   String?
+  city       String?
+  lat        Float?
+  lng        Float?
+  subjects   StudentSubject[]
+  needs      String?
+  gender     String?
+  birthDate  DateTime?
+  isActive   Boolean          @default(true)
+  endedAt    DateTime?
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
 
-  parent        User                  @relation("ParentStudents", fields: [parentId], references: [id], onDelete: Cascade)
-  registrations Registration[]
-  pairs         Pair[]
-  bills         Bill[]
+  parent         User                    @relation("ParentStudents", fields: [parentId], references: [id], onDelete: Cascade)
+  registrations  Registration[]
+  pairs          Pair[]
+  bills          Bill[]
   changeRequests ScheduleChangeRequest[]
-  stopRequests  StopRequest[]
-  consultations Consultation[]
+  stopRequests   StopRequest[]
+  consultations  Consultation[]
 
   @@index([parentId])
   @@index([name])
 }
 
 model TutorProfile {
-  id                String   @id @default(cuid())
-  userId            String   @unique
+  id                String                @id @default(cuid())
+  userId            String                @unique
   shortName         String
   initials          String
   education         String?
   bio               String?
-  subjects          String[] @default([])
-  levels            String[] @default([])
-  days              String[] @default([])
-  availableFrom     String   @default("15.00")
-  availableUntil    String   @default("21.00")
-  rating            Float    @default(4.5)
-  ratePerSession    Int?
-  honorMethod       String   @default("transfer") // tunai | transfer
+  subjects          TutorProfileSubject[]
+  levels            String[]              @default([])
+  days              String[]              @default([])
+  availableFrom     String                @default("15.00")
+  availableUntil    String                @default("21.00")
+  rating            Float                 @default(4.5)
+  honorMethod       String                @default("transfer") // tunai | transfer
   honorMethodNote   String?
   address           String?
   district          String?
   city              String?
   lat               Float?
   lng               Float?
-  defaultDistanceKm Float    @default(3)
+  defaultDistanceKm Float                 @default(3)
   distanceOverrides Json?
-  isActive          Boolean  @default(true)
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @updatedAt
+  isActive          Boolean               @default(true)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
 
-  user          User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
-  registrations Registration[]          @relation("RegistrationMatch")
-  offers        TutorOffer[]
-  pairs         Pair[]
-  honorLines    HonorLine[]
+  user           User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  registrations  Registration[]          @relation("RegistrationMatch")
+  offers         TutorOffer[]
+  pairs          Pair[]
+  honorLines     HonorLine[]
   changeRequests ScheduleChangeRequest[]
-  stopRequests  StopRequest[]
+  stopRequests   StopRequest[]
 
   @@index([isActive])
 }
 
 model Registration {
-  id                 String    @id @default(cuid())
-  number             String    @unique
-  parentId           String
-  studentId          String?
-  studentName        String
-  grade              String
-  level              String
-  school             String?
-  address            String?
-  district           String?
-  city               String?
-  lat                Float?
-  lng                Float?
-  parentName         String
-  parentSalutation   String?
-  parentWhatsapp     String?
-  parentEmail        String?
-  subjects           String[]  @default([])
-  perWeek            Int       @default(1)
-  days               String[]  @default([])
-  startTime          String
-  notes              String?
-  status             String    @default("menunggu_verifikasi") // menunggu_verifikasi | terverifikasi | ditolak
-  submittedAt        DateTime  @default(now())
-  verifiedAt         DateTime?
-  rejectionReason    String?
-  rejectionMessage   String?
-  rejectedAt         DateTime?
-  matchedTutorId     String?
-  matchedAt          DateTime?
-  declinedTutorIds   String[]  @default([])
+  id                   String                @id @default(cuid())
+  number               String                @unique
+  parentId             String
+  studentId            String?
+  studentName          String
+  grade                String
+  level                String
+  school               String?
+  address              String?
+  district             String?
+  city                 String?
+  lat                  Float?
+  lng                  Float?
+  parentName           String
+  parentSalutation     String?
+  parentWhatsapp       String?
+  parentEmail          String?
+  subjects             RegistrationSubject[]
+  sessionTypeId        String
+  sessionTypeRef       SessionType           @relation(fields: [sessionTypeId], references: [id])
+  sessionTypeName      String
+  durationMinutes      Int                   @default(90)
+  pricePerSession      Int                   @default(0)
+  tutorHonorPerSession Int                   @default(0)
+  perWeek              Int                   @default(1)
+  days                 String[]              @default([])
+  startTime            String
+  notes                String?
+  status               String                @default("menunggu_verifikasi") // menunggu_verifikasi | terverifikasi | ditolak
+  submittedAt          DateTime              @default(now())
+  verifiedAt           DateTime?
+  rejectionReason      String?
+  rejectionMessage     String?
+  rejectedAt           DateTime?
+  matchedTutorId       String?
+  matchedAt            DateTime?
+  declinedTutorIds     String[]              @default([])
   // Temuan #45: usulan hari/jam lain dari pengelola saat tidak ada tutor cocok.
-  proposalDays       String[]  @default([])
-  proposalStartTime  String?
-  proposalNote       String?
-  proposalStatus     String? // menunggu | diterima | ditolak
-  proposalAt         DateTime?
-  proposalDecisionAt DateTime?
+  proposalDays         String[]              @default([])
+  proposalStartTime    String?
+  proposalNote         String?
+  proposalStatus       String? // menunggu | diterima | ditolak
+  proposalAt           DateTime?
+  proposalDecisionAt   DateTime?
   proposalDecisionNote String?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  createdAt            DateTime              @default(now())
+  updatedAt            DateTime              @updatedAt
 
   parent       User          @relation(fields: [parentId], references: [id], onDelete: Cascade)
   student      Student?      @relation(fields: [studentId], references: [id], onDelete: SetNull)
@@ -183,28 +188,33 @@ model Registration {
 }
 
 model TutorOffer {
-  id             String    @id @default(cuid())
-  registrationId String
-  tutorId        String
-  studentName    String
-  grade          String
-  level          String
-  subjects       String[]  @default([])
-  schedule       String
-  location       String
-  distanceKm     Float
-  rate           Int
-  message        String?
-  sentAt         DateTime  @default(now())
-  status         String    @default("menunggu_konfirmasi") // menunggu_konfirmasi | diterima | ditolak
-  answeredAt     DateTime?
+  id                   String              @id @default(cuid())
+  registrationId       String
+  tutorId              String
+  studentName          String
+  grade                String
+  level                String
+  subjects             TutorOfferSubject[]
+  sessionTypeId        String
+  sessionTypeRef       SessionType         @relation(fields: [sessionTypeId], references: [id])
+  sessionTypeName      String
+  durationMinutes      Int                 @default(90)
+  pricePerSession      Int                 @default(0)
+  tutorHonorPerSession Int                 @default(0)
+  schedule             String
+  location             String
+  distanceKm           Float
+  message              String?
+  sentAt               DateTime            @default(now())
+  status               String              @default("menunggu_konfirmasi") // menunggu_konfirmasi | diterima | ditolak
+  answeredAt           DateTime?
   // Temuan #41: siapa yang menjawab — tutor lewat aplikasi atau pengelola.
-  answeredBy     String?
-  expiresAt      DateTime?
-  declineReason  String?
-  declineNote    String?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  answeredBy           String?
+  expiresAt            DateTime?
+  declineReason        String?
+  declineNote          String?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
 
   registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
   tutor        TutorProfile @relation(fields: [tutorId], references: [id], onDelete: Cascade)
@@ -216,42 +226,50 @@ model TutorOffer {
 }
 
 model Pair {
-  id            String   @id @default(cuid())
-  studentId     String
-  tutorId       String
-  offerId       String?  @unique
-  registrationId String? @unique
-  subjects      String[] @default([])
-  effectiveFrom DateTime
-  status        String   @default("aktif") // aktif | selesai | batal
+  id                   String        @id @default(cuid())
+  studentId            String
+  tutorId              String
+  offerId              String?       @unique
+  registrationId       String?       @unique
+  subjects             PairSubject[]
+  sessionTypeId        String
+  sessionTypeRef       SessionType   @relation(fields: [sessionTypeId], references: [id])
+  sessionTypeName      String
+  durationMinutes      Int           @default(90)
+  pricePerSession      Int           @default(0)
+  tutorHonorPerSession Int           @default(0)
+  effectiveFrom        DateTime
+  status               String        @default("aktif") // aktif | selesai | batal
   // BUG-07: tanggal berhenti efektif; status baru `selesai` saat tanggal tiba.
-  endsAt        DateTime?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  endsAt               DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
 
-  student      Student                 @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  tutor        TutorProfile            @relation(fields: [tutorId], references: [id], onDelete: Cascade)
-  offer        TutorOffer?             @relation(fields: [offerId], references: [id], onDelete: SetNull)
-  registration Registration?           @relation(fields: [registrationId], references: [id], onDelete: SetNull)
-  sessions     PairSession[]
-  lessons      LessonSession[]
+  student        Student                 @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  tutor          TutorProfile            @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  offer          TutorOffer?             @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  registration   Registration?           @relation(fields: [registrationId], references: [id], onDelete: SetNull)
+  sessions       PairSession[]
+  lessons        LessonSession[]
   changeRequests ScheduleChangeRequest[]
-  stopRequests StopRequest[]
+  stopRequests   StopRequest[]
 
   @@index([studentId])
   @@index([tutorId])
 }
 
 model PairSession {
-  id        String @id @default(cuid())
-  pairId    String
-  subject   String
-  day       String // Senin ... Minggu
-  dayOfWeek Int // 0 = Minggu ... 6 = Sabtu
-  startTime String // "16.00"
-  endTime   String // "17.30"
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id         String   @id @default(cuid())
+  pairId     String
+  subjectId  String
+  subjectRef Subject  @relation(fields: [subjectId], references: [id])
+  subject    String
+  day        String // Senin ... Minggu
+  dayOfWeek  Int // 0 = Minggu ... 6 = Sabtu
+  startTime  String // "16.00"
+  endTime    String // "17.30"
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
 
   pair Pair @relation(fields: [pairId], references: [id], onDelete: Cascade)
 
@@ -260,13 +278,15 @@ model PairSession {
 }
 
 model ScheduleChangeRequest {
-  id              String   @id @default(cuid())
+  id              String    @id @default(cuid())
   pairId          String
   routineId       String?
   studentId       String
   tutorId         String
+  subjectId       String
+  subjectRef      Subject   @relation(fields: [subjectId], references: [id])
   subject         String
-  durationMinutes Int      @default(90)
+  durationMinutes Int       @default(90)
   fromWeekday     Int
   fromStartTime   String
   toWeekday       Int
@@ -274,14 +294,14 @@ model ScheduleChangeRequest {
   scope           String // sekali | seterusnya
   effectiveDate   DateTime
   reason          String
-  status          String   @default("ditinjau_pengelola") // ditinjau_pengelola | konfirmasi_tutor | disetujui | ditolak
-  submittedAt     DateTime @default(now())
+  status          String    @default("ditinjau_pengelola") // ditinjau_pengelola | konfirmasi_tutor | disetujui | ditolak
+  submittedAt     DateTime  @default(now())
   decidedAt       DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
 
-  pair    Pair    @relation(fields: [pairId], references: [id], onDelete: Cascade)
-  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  pair    Pair         @relation(fields: [pairId], references: [id], onDelete: Cascade)
+  student Student      @relation(fields: [studentId], references: [id], onDelete: Cascade)
   tutor   TutorProfile @relation(fields: [tutorId], references: [id], onDelete: Cascade)
 
   @@index([pairId])
@@ -289,16 +309,24 @@ model ScheduleChangeRequest {
 }
 
 model LessonSession {
-  id        String   @id @default(cuid())
-  pairId    String
-  subject   String
-  start     DateTime
-  end       DateTime
-  status    String   @default("terjadwal") // terjadwal | selesai | dibatalkan
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                   String      @id @default(cuid())
+  pairId               String
+  subjectId            String
+  subjectRef           Subject     @relation(fields: [subjectId], references: [id])
+  sessionTypeId        String
+  sessionTypeRef       SessionType @relation(fields: [sessionTypeId], references: [id])
+  subject              String
+  sessionTypeName      String      @default("")
+  durationMinutes      Int         @default(90)
+  pricePerSession      Int         @default(0)
+  tutorHonorPerSession Int         @default(0)
+  start                DateTime
+  end                  DateTime
+  status               String      @default("terjadwal") // terjadwal | selesai | dibatalkan
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
 
-  pair        Pair              @relation(fields: [pairId], references: [id], onDelete: Cascade)
+  pair        Pair                   @relation(fields: [pairId], references: [id], onDelete: Cascade)
   attendance  AttendanceRecord?
   corrections AttendanceCorrection[]
 
@@ -338,10 +366,10 @@ model AttendanceRecord {
   updatedAt          DateTime  @updatedAt
 
   // Temuan #47: klarifikasi tutor atas keberatan wali.
-  clarificationMessage    String?
-  clarificationAt         DateTime?
-  correctionId            String?   @unique
-  correction              AttendanceCorrection? @relation(fields: [correctionId], references: [id], onDelete: SetNull)
+  clarificationMessage String?
+  clarificationAt      DateTime?
+  correctionId         String?               @unique
+  correction           AttendanceCorrection? @relation(fields: [correctionId], references: [id], onDelete: SetNull)
 
   session     LessonSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
   attachment  File?         @relation(fields: [attachmentId], references: [id], onDelete: SetNull)
@@ -357,19 +385,19 @@ model AttendanceRecord {
  * pengajuan tidak hilang.
  */
 model AttendanceCorrection {
-  id          String   @id @default(cuid())
+  id          String    @id @default(cuid())
   sessionId   String
   tutorId     String
   changes     Json
   reason      String
-  status      String   @default("menunggu") // menunggu | disetujui | ditolak
+  status      String    @default("menunggu") // menunggu | disetujui | ditolak
   note        String?
-  submittedAt DateTime @default(now())
+  submittedAt DateTime  @default(now())
   decidedAt   DateTime?
   decidedById String?
 
-  session   LessonSession      @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  decidedBy User?              @relation("CorrectionDecision", fields: [decidedById], references: [id], onDelete: SetNull)
+  session   LessonSession     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  decidedBy User?             @relation("CorrectionDecision", fields: [decidedById], references: [id], onDelete: SetNull)
   record    AttendanceRecord?
 
   @@index([sessionId])
@@ -409,20 +437,20 @@ model StopRequest {
  * Temuan #44: permintaan konsultasi calon wali dari landing page.
  */
 model Consultation {
-  id            String   @id @default(cuid())
-  parentName    String
-  whatsapp      String
-  email         String?
-  studentLevel  String?
-  subjects      String[] @default([])
-  district      String?
-  message       String?
-  status        String   @default("baru") // baru | dihubungi | jadi_akun | ditutup
-  note          String?
-  studentId     String?
-  accountId     String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id           String                @id @default(cuid())
+  parentName   String
+  whatsapp     String
+  email        String?
+  studentLevel String?
+  subjects     ConsultationSubject[]
+  district     String?
+  message      String?
+  status       String                @default("baru") // baru | dihubungi | jadi_akun | ditutup
+  note         String?
+  studentId    String?
+  accountId    String?
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
 
   student Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
 
@@ -430,29 +458,143 @@ model Consultation {
 }
 
 /**
- * Temuan #42: tarif per sesi ke wali, per jenjang (opsional per mapel).
+ * Master mata pelajaran dan relasinya ke jenjang.
  */
-model Tariff {
-  id             String   @id @default(cuid())
-  level          String // SD | SMP | SMA
-  subject        String? // null = berlaku untuk semua mapel jenjang itu
-  pricePerSession Int
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+model Subject {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  @@unique([level, subject])
+  levels               SubjectLevel[]
+  studentSubjects      StudentSubject[]
+  tutorSubjects        TutorProfileSubject[]
+  registrationSubjects RegistrationSubject[]
+  offerSubjects        TutorOfferSubject[]
+  pairSubjects         PairSubject[]
+  consultationSubjects ConsultationSubject[]
+  pairSessions         PairSession[]
+  lessons              LessonSession[]
+  changeRequests       ScheduleChangeRequest[]
+
+  @@index([isActive])
+}
+
+model SubjectLevel {
+  id        String @id @default(cuid())
+  subjectId String
+  level     String // SD | SMP | SMA
+
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([subjectId, level])
   @@index([level])
+}
+
+/**
+ * Master jenis sesi/program: menentukan durasi, tarif wali, dan honor tutor.
+ * Fee lembaga = pricePerSession - tutorHonorPerSession.
+ */
+model SessionType {
+  id                   String   @id @default(cuid())
+  name                 String   @unique
+  durationMinutes      Int      @default(90)
+  pricePerSession      Int
+  tutorHonorPerSession Int
+  isActive             Boolean  @default(true)
+  sortOrder            Int      @default(0)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  registrations Registration[]
+  offers        TutorOffer[]
+  pairs         Pair[]
+  lessons       LessonSession[]
+
+  @@index([isActive])
+}
+
+model StudentSubject {
+  id        String @id @default(cuid())
+  studentId String
+  subjectId String
+
+  student Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([studentId, subjectId])
+}
+
+model TutorProfileSubject {
+  id             String @id @default(cuid())
+  tutorProfileId String
+  subjectId      String
+
+  tutor   TutorProfile @relation(fields: [tutorProfileId], references: [id], onDelete: Cascade)
+  subject Subject      @relation(fields: [subjectId], references: [id], onDelete: Cascade)
+
+  @@unique([tutorProfileId, subjectId])
+}
+
+model RegistrationSubject {
+  id             String @id @default(cuid())
+  registrationId String
+  subjectId      String
+  subjectName    String
+
+  registration Registration @relation(fields: [registrationId], references: [id], onDelete: Cascade)
+  subject      Subject      @relation(fields: [subjectId], references: [id])
+
+  @@unique([registrationId, subjectId])
+}
+
+model TutorOfferSubject {
+  id           String @id @default(cuid())
+  tutorOfferId String
+  subjectId    String
+  subjectName  String
+
+  offer   TutorOffer @relation(fields: [tutorOfferId], references: [id], onDelete: Cascade)
+  subject Subject    @relation(fields: [subjectId], references: [id])
+
+  @@unique([tutorOfferId, subjectId])
+}
+
+model PairSubject {
+  id          String @id @default(cuid())
+  pairId      String
+  subjectId   String
+  subjectName String
+
+  pair    Pair    @relation(fields: [pairId], references: [id], onDelete: Cascade)
+  subject Subject @relation(fields: [subjectId], references: [id])
+
+  @@unique([pairId, subjectId])
+}
+
+model ConsultationSubject {
+  id             String @id @default(cuid())
+  consultationId String
+  subjectId      String
+  subjectName    String
+
+  consultation Consultation @relation(fields: [consultationId], references: [id], onDelete: Cascade)
+  subject      Subject      @relation(fields: [subjectId], references: [id])
+
+  @@unique([consultationId, subjectId])
 }
 
 /**
  * Temuan #50: konfirmasi penerimaan honor oleh tutor.
  */
 model HonorConfirmation {
-  id           String   @id @default(cuid())
-  honorLineId  String   @unique
-  received     Boolean
-  note         String?
-  confirmedAt  DateTime @default(now())
+  id          String   @id @default(cuid())
+  honorLineId String   @unique
+  received    Boolean
+  note        String?
+  confirmedAt DateTime @default(now())
 
   honorLine HonorLine @relation(fields: [honorLineId], references: [id], onDelete: Cascade)
 }
@@ -498,11 +640,12 @@ model Bill {
 }
 
 model BillItem {
-  id        String @id @default(cuid())
-  billId    String
-  subject   String
-  sessions  Int
-  unitPrice Int
+  id              String @id @default(cuid())
+  billId          String
+  subject         String
+  sessionTypeName String @default("")
+  sessions        Int
+  unitPrice       Int
 
   bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
 
@@ -516,11 +659,11 @@ model PaymentTransaction {
   amount     Int
   method     String // QRIS | Virtual Account BCA | GoPay
   status     String // berhasil | kedaluwarsa | gagal
-  externalId String? @unique
+  externalId String?   @unique
   raw        Json?
   manual     Json?
   // Temuan #54: asal transaksi -- dibayar wali di aplikasi atau dicatat pengelola.
-  source     String  @default("aplikasi")
+  source     String    @default("aplikasi")
   createdAt  DateTime  @default(now())
   paidAt     DateTime?
 
@@ -542,20 +685,20 @@ model HonorRecap {
 }
 
 model HonorLine {
-  id          String @id @default(cuid())
-  recapId     String
-  tutorId     String
-  name        String
-  shortName   String
-  subjectLines Json  @default("[]")
-  sessions    Int
-  total       Int
-  method      String @default("transfer")
-  methodNote  String?
+  id           String  @id @default(cuid())
+  recapId      String
+  tutorId      String
+  name         String
+  shortName    String
+  subjectLines Json    @default("[]")
+  sessions     Int
+  total        Int
+  method       String  @default("transfer")
+  methodNote   String?
 
-  recap   HonorRecap    @relation(fields: [recapId], references: [id], onDelete: Cascade)
-  tutor   TutorProfile  @relation(fields: [tutorId], references: [id], onDelete: Cascade)
-  payments HonorPayment[]
+  recap        HonorRecap         @relation(fields: [recapId], references: [id], onDelete: Cascade)
+  tutor        TutorProfile       @relation(fields: [tutorId], references: [id], onDelete: Cascade)
+  payments     HonorPayment[]
   confirmation HonorConfirmation?
 
   @@index([recapId])
@@ -593,7 +736,7 @@ model File {
   uploadedById String?
   createdAt    DateTime @default(now())
 
-  uploadedBy       User?              @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  uploadedBy        User?              @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
   attendanceRecords AttendanceRecord[]
   honorPayments     HonorPayment[]
   avatars           User[]             @relation("UserAvatar")

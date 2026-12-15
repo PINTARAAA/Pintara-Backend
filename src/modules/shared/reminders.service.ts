@@ -10,6 +10,7 @@ import {
   startOfDay,
 } from '../../common/utils';
 import { env } from '../../config/env';
+import { subjectNames } from './master-data.service';
 
 /**
  * Job pengingat otomatis (temuan #37b).
@@ -173,7 +174,13 @@ export class RemindersService implements OnApplicationBootstrap {
           await this.prisma.lessonSession.create({
             data: {
               pairId: pair.id,
+              subjectId: routine.subjectId,
               subject: routine.subject,
+              sessionTypeId: pair.sessionTypeId,
+              sessionTypeName: pair.sessionTypeName,
+              durationMinutes: pair.durationMinutes,
+              pricePerSession: pair.pricePerSession,
+              tutorHonorPerSession: pair.tutorHonorPerSession,
               start,
               end: dateAtTime(date, routine.endTime),
             },
@@ -606,7 +613,7 @@ export class RemindersService implements OnApplicationBootstrap {
         status: 'menunggu_konfirmasi',
         sentAt: { lt: addDays(new Date(), -2) },
       },
-      include: { tutor: { include: { user: true } } },
+      include: { tutor: { include: { user: true } }, subjects: true },
       orderBy: { sentAt: 'asc' },
     });
     if (!offers.length) return 0;
@@ -617,7 +624,7 @@ export class RemindersService implements OnApplicationBootstrap {
       kind: 'penawaran',
       title,
       digestKey: 'penawaran-belum-dijawab',
-      body: `${first.tutor?.user?.name ?? 'Tutor'} · ${first.subjects.join(', ')} · ${first.studentName}`,
+      body: `${first.tutor?.user?.name ?? 'Tutor'} · ${subjectNames(first.subjects).join(', ')} · ${first.studentName}`,
       to: `/pengelola/les/penawaran/${first.id}`,
     });
     return 1;

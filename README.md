@@ -58,7 +58,7 @@ Kontrak API mengikuti tipe dan pemanggilan pada repo frontend PINTARA (`wali`, `
   pengelola, plus ringkasan harian pengelola (tagihan lewat tempo, presensi
   siap final, presensi telat, penawaran menggantung, pendaftaran basi).
 - Job bulanan tanggal 1 pukul 02.00 menerbitkan tagihan dari sesi terjadwal
-  (tarif per jenjang, idempoten per siswa + periode).
+  (snapshot tarif jenis sesi, idempoten per siswa + periode).
 - Semua mengikuti menu Pengaturan Notifikasi.
 
 **Pengelola (`pengelola`)**
@@ -251,7 +251,7 @@ SMTP_FROM="PINTARA <no-reply@pintara.id>"
 TEMPORARY_PASSWORD_LENGTH=10
 
 # Tagihan & tarif (temuan #42)
-DEFAULT_PRICE_PER_SESSION=0  # Rp/sesi bila tabel tarif kosong
+# Tarif & honor diatur pada master jenis sesi
 BILLING_DUE_DAY=16           # tanggal jatuh tempo tagihan
 
 # SSE (temuan #51): interval ping detik
@@ -387,7 +387,7 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | GET | `/pengelola/riwayat-les` | pengelola |
 | GET | `/pengelola/laporan-keuangan`, `/pengelola/tagihan`, `/pengelola/tagihan/:id` | pengelola |
 | POST | `/pengelola/laporan-keuangan/unduh`, `/pengelola/tagihan/:id/pembayaran` | pengelola |
-| GET/PUT | `/pengelola/tarif` | pengelola |
+| GET/POST/PUT/DELETE | `/pengelola/mata-pelajaran`, `/pengelola/jenis-sesi` | pengelola |
 | POST | `/pengelola/tagihan/terbitkan` | pengelola |
 | GET | `/pengelola/pengaturan-notifikasi`, `/pengelola/pengaturan-notifikasi/:id` | pengelola |
 | PUT | `/pengelola/pengaturan-notifikasi/:id` | pengelola (422 bila variabel tak dikenal) |
@@ -406,8 +406,8 @@ Detail payload, contoh `curl`, dan bentuk respons ada di [`docs/API.md`](docs/AP
 - **Jadwal & presensi**: jadwal rutin (`PairSession`) dimaterialisasi menjadi sesi les (`LessonSession`) untuk 8 minggu ke depan. Sesi lampau tidak dibuat ulang; sesi yang sudah memiliki presensi tidak dihapus saat jadwal diubah.
 - **Bentrok jadwal**: disimpan/ditolak jika tutor sudah mengajar pada hari dan jam yang beririsan (termasuk buffer 15 menit).
 - **Pembayaran**: gateway masih disimulasikan (`QRIS`, `Virtual Account BCA`, `GoPay`; status `berhasil`, `kedaluwarsa`, `gagal`; `simulateFailure: true`). Pembayaran manual pengelola masuk sebagai `source: "pengelola"` dengan nomor `TRX-YYYYMMDD-NNNN`, dan kuitansi dapat diunduh wali.
-- **Honor**: dihitung dari sesi yang sudah difinalisasi pada bulan berjalan, memakai tarif tutor per mapel. Pembayaran honor bersifat cicilan (append-only). Tutor dapat melihat rincian dan mengonfirmasi honor sendiri.
-- **Tagihan bulanan**: `POST /pengelola/tagihan/terbitkan` (dan job tanggal 1) menghitung sesi terjadwal yang tidak batal × tarif jenjang; idempoten per siswa + periode.
+- **Honor**: dihitung dari sesi yang sudah difinalisasi pada bulan berjalan, memakai snapshot `tutorHonorPerSession` jenis sesi. Fee lembaga = `pricePerSession - tutorHonorPerSession`. Pembayaran honor bersifat cicilan (append-only). Tutor dapat melihat rincian dan mengonfirmasi honor sendiri.
+- **Tagihan bulanan**: `POST /pengelola/tagihan/terbitkan` (dan job tanggal 1) menghitung sesi terjadwal yang tidak batal × snapshot tarif jenis sesi; idempoten per siswa + periode.
 - **Data master**: tutor dan siswa tidak pernah dihapus, hanya dinonaktifkan. Penonaktifan ditolak `409 active_schedule` selama masih ada jadwal les aktif.
 - **Akun**: pembuatan akun/tutor dan reset password memakai password sementara **acak** (temuan #36) yang dikirim lewat email/WhatsApp. Password tidak pernah dikembalikan API; `mustChangePassword` sampai pengguna menggantinya. Email/username duplikat → `409 duplicate_field`.
 - **Foto profil**: `PUT /auth/me/foto` dan `PUT /pengelola/tutor/:id/foto` menerima JPG/PNG/WEBP ≤ 2 MB; `avatarUrl` ikut di semua respons terkait orang. Tanpa `sharp`, tidak ada crop server-side.

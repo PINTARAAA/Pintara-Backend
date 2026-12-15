@@ -12,6 +12,7 @@ import { AuthUser, CurrentUser, Roles } from '../../common/decorators';
 import { WaliService } from './wali.service';
 import { StorageService } from '../../infrastructure/storage/storage.service';
 import { ReceiptService } from './receipt.service';
+import { MasterDataService } from '../shared/master-data.service';
 import {
   ObjectionDto,
   PayBillDto,
@@ -30,7 +31,18 @@ export class WaliController {
     private readonly wali: WaliService,
     private readonly receipts: ReceiptService,
     private readonly storage: StorageService,
+    private readonly master: MasterDataService,
   ) {}
+
+  @Get('mata-pelajaran')
+  subjects(@Query('level') level?: string) {
+    return this.master.subjects(true, level);
+  }
+
+  @Get('jenis-sesi')
+  sessionTypes() {
+    return this.master.sessionTypes(true);
+  }
 
   @Get('dashboard')
   dashboard(

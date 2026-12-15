@@ -49,8 +49,6 @@ export const env = {
   temporaryPasswordLength: Number(process.env.TEMPORARY_PASSWORD_LENGTH ?? 10),
   // BUG-04: masa berlaku kredensial sementara dari lupa-password (menit).
   passwordResetTtlMinutes: Number(process.env.PASSWORD_RESET_TTL_MINUTES ?? 30),
-  // Temuan #42: tarif bawaan saat tabel tarif belum diisi pengelola.
-  defaultPricePerSession: Number(process.env.DEFAULT_PRICE_PER_SESSION ?? 0),
   billingDueDay: Number(process.env.BILLING_DUE_DAY ?? 16),
   // Temuan #51: interval ping SSE agar koneksi tidak diputus proxy.
   ssePingIntervalMs: Number(process.env.SSE_PING_INTERVAL ?? 25) * 1000,

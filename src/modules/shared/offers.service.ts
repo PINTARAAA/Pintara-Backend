@@ -4,6 +4,7 @@ import { NotificationsService } from './notifications.service';
 import { ApiException } from '../../common/errors';
 import { serializeOffer } from './serializers';
 import { dayName } from '../../common/utils';
+import { subjectNames } from './master-data.service';
 
 export interface DeclineInput {
   reason: string;
@@ -32,6 +33,7 @@ export class OffersService {
   readonly include = {
     registration: { include: { student: true, parent: true } },
     tutor: { include: { user: true } },
+    subjects: true,
   } as const;
 
   private async requireWaiting(id: string) {
@@ -167,6 +169,7 @@ export class OffersService {
     if (!waiting) return null;
     const first = await this.prisma.tutorOffer.findFirst({
       where: { tutorId, status: 'menunggu_konfirmasi' },
+      include: { subjects: true },
       orderBy: { sentAt: 'desc' },
     });
     return {
@@ -174,7 +177,7 @@ export class OffersService {
       icon: 'user-plus',
       title: `${waiting} penawaran menunggu jawaban`,
       description: first
-        ? `${first.subjects.join(', ')} · ${first.studentName}`
+        ? `${subjectNames(first.subjects).join(', ')} · ${first.studentName}`
         : '',
       count: waiting,
       to: '/tutor/penawaran',

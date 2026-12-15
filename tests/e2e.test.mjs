@@ -653,7 +653,7 @@ describe('Pengelola', () => {
       body: {
         studentName: 'Nama Diperbaiki',
         grade: '6 SD',
-        subjects: ['Matematika', 'IPA'],
+        subjectIds: ['sub-matematika', 'sub-ipa'],
         frequency: '2',
         notes: 'Diperbaiki pengelola',
       },
@@ -969,7 +969,7 @@ describe('Pengelola · Data Master', () => {
     assert.equal(status, 200);
     assert.ok(Array.isArray(json));
     if (!json[0]) return;
-    hasKeys(json[0], ['id', 'name', 'subjects', 'levels', 'district', 'rate', 'status']);
+    hasKeys(json[0], ['id', 'name', 'subjectIds', 'subjects', 'levels', 'district', 'status']);
 
     const detail = await api(`/pengelola/tutor/${json[0].id}`, { token: state.pengelola.token });
     assert.equal(detail.status, 200);
@@ -986,7 +986,7 @@ describe('Pengelola · Data Master', () => {
       'until',
       'address',
       'district',
-      'rate',
+      'subjectIds',
       'pickup',
       'joinedAt',
       'activeStudents',
@@ -1002,13 +1002,12 @@ describe('Pengelola · Data Master', () => {
       phone: '081200000001',
       email: `tutor.uji.${stamp}@example.com`,
       education: 'S1 Pendidikan',
-      subjects: ['Matematika'],
+      subjectIds: ['sub-matematika'],
       levels: ['SMP'],
       days: ['Senin'],
       from: '15.00',
       until: '17.00',
       address: 'Jl. Uji No. 1, Bangkalan',
-      rate: 55000,
     };
     const created = await api('/pengelola/tutor', {
       method: 'POST',
@@ -1016,7 +1015,7 @@ describe('Pengelola · Data Master', () => {
       body,
     });
     assert.ok([200, 201].includes(created.status), JSON.stringify(created.json));
-    hasKeys(created.json, ['id', 'name', 'subjects', 'rate', 'status']);
+    hasKeys(created.json, ['id', 'name', 'subjectIds', 'subjects', 'status']);
 
     // Temuan #8: email wajib karena password sementara dikirim ke email.
     const { email: _email, ...withoutEmail } = body;
@@ -1032,10 +1031,14 @@ describe('Pengelola · Data Master', () => {
     const updated = await api(`/pengelola/tutor/${id}`, {
       method: 'PUT',
       token: state.pengelola.token,
-      body: { ...body, education: 'S2 Pendidikan', subjects: ['Matematika', 'IPA'], rate: 60000 },
+      body: {
+        ...body,
+        education: 'S2 Pendidikan',
+        subjectIds: ['sub-matematika', 'sub-ipa'],
+      },
     });
     assert.equal(updated.status, 200);
-    assert.equal(updated.json.rate, 60000);
+    assert.deepEqual(updated.json.subjectIds, ['sub-matematika', 'sub-ipa']);
     assert.deepEqual(updated.json.subjects, ['Matematika', 'IPA']);
 
     const off = await api(`/pengelola/tutor/${id}/status`, {
@@ -2116,7 +2119,7 @@ describe('Temuan Fase 6 · konsultasi & usulan jadwal (#44, #45)', () => {
         parentName: 'Rahma Uji',
         whatsapp: '081290901010',
         studentLevel: 'SMP',
-        subjects: ['Matematika'],
+        subjectIds: ['sub-matematika'],
         district: 'Bangkalan',
         message: 'Butuh pendampingan dua kali seminggu.',
       },
@@ -2157,7 +2160,8 @@ describe('Temuan Fase 6 · konsultasi & usulan jadwal (#44, #45)', () => {
         grade: '8 SMP',
         school: 'SMP Uji',
         address: 'Jl. Uji No. 1, Bangkalan',
-        subjects: ['Matematika'],
+        subjectIds: ['sub-matematika'],
+        sessionTypeId: 'st-bimbel-smp',
         frequency: '2x seminggu',
         days: ['Rabu'],
         startTime: '15.00',
@@ -2214,7 +2218,8 @@ describe('Temuan Fase 6 · penawaran tutor (#41)', () => {
         grade: '8 SMP',
         school: 'SMP Uji',
         address: 'Jl. Uji No. 2, Bangkalan',
-        subjects: ['Matematika'],
+        subjectIds: ['sub-matematika'],
+        sessionTypeId: 'st-bimbel-smp',
         frequency: '1x seminggu',
         days: ['Senin'],
         startTime: '19.00',
@@ -2514,26 +2519,157 @@ describe('Temuan Fase 6 · berhenti/cuti (#49)', () => {
 });
 
 describe('Temuan Fase 6 · tarif & tagihan (#42)', () => {
-  it('GET/PUT /pengelola/tarif menyimpan tarif per jenjang', async () => {
-    const current = await api('/pengelola/tarif', { token: state.pengelola.token });
-    assert.equal(current.status, 200);
-    assert.ok(Array.isArray(current.json.rates));
+  it('CRUD mata pelajaran & jenis sesi + daftar publik', async () => {
+    const stamp = Date.now();
+    const subjectName = `Mapel Uji ${stamp}`;
+    const createdSubject = await api('/pengelola/mata-pelajaran', {
+      method: 'POST',
+      token: state.pengelola.token,
+      body: { name: subjectName, levels: ['SD', 'SMP'], sortOrder: 99 },
+    });
+    assert.ok([200, 201].includes(createdSubject.status), JSON.stringify(createdSubject.json));
+    hasKeys(createdSubject.json, ['id', 'name', 'levels', 'isActive', 'sortOrder']);
+    assert.deepEqual(createdSubject.json.levels, ['SD', 'SMP']);
 
-    const invalid = await api('/pengelola/tarif', {
+    const duplicateSubject = await api('/pengelola/mata-pelajaran', {
+      method: 'POST',
+      token: state.pengelola.token,
+      body: { name: subjectName, levels: ['SD'] },
+    });
+    assert.equal(duplicateSubject.status, 409);
+    assert.equal(duplicateSubject.json.error.code, 'duplicate_subject');
+
+    const updatedSubject = await api(
+      `/pengelola/mata-pelajaran/${createdSubject.json.id}`,
+      {
+        method: 'PUT',
+        token: state.pengelola.token,
+        body: { name: `${subjectName} Revisi`, levels: ['SMP', 'SMA'] },
+      },
+    );
+    assert.equal(updatedSubject.status, 200, JSON.stringify(updatedSubject.json));
+    assert.deepEqual(updatedSubject.json.levels, ['SMP', 'SMA']);
+
+    const publicSubjects = await api('/publik/mata-pelajaran?level=SMP');
+    assert.equal(publicSubjects.status, 200);
+    assert.ok(publicSubjects.json.some((row) => row.id === createdSubject.json.id));
+
+    const removedSubject = await api(
+      `/pengelola/mata-pelajaran/${createdSubject.json.id}`,
+      { method: 'DELETE', token: state.pengelola.token },
+    );
+    assert.equal(removedSubject.status, 200);
+    assert.equal(removedSubject.json.isActive, false);
+
+    const publicAfter = await api('/publik/mata-pelajaran');
+    assert.ok(!publicAfter.json.some((row) => row.id === createdSubject.json.id));
+
+    const typeName = `Jenis Uji ${stamp}`;
+    const createdType = await api('/pengelola/jenis-sesi', {
+      method: 'POST',
+      token: state.pengelola.token,
+      body: {
+        name: typeName,
+        durationMinutes: 60,
+        pricePerSession: 100000,
+        tutorHonorPerSession: 70000,
+      },
+    });
+    assert.ok([200, 201].includes(createdType.status), JSON.stringify(createdType.json));
+    hasKeys(createdType.json, [
+      'id',
+      'name',
+      'durationMinutes',
+      'pricePerSession',
+      'tutorHonorPerSession',
+      'institutionFee',
+      'isActive',
+    ]);
+    assert.equal(createdType.json.institutionFee, 30000);
+
+    const invalidType = await api('/pengelola/jenis-sesi', {
+      method: 'POST',
+      token: state.pengelola.token,
+      body: {
+        name: `Jenis Invalid ${stamp}`,
+        pricePerSession: 50000,
+        tutorHonorPerSession: 80000,
+      },
+    });
+    assert.equal(invalidType.status, 422);
+
+    const updatedType = await api(`/pengelola/jenis-sesi/${createdType.json.id}`, {
       method: 'PUT',
       token: state.pengelola.token,
-      body: { rates: [{ level: 'SMK', pricePerSession: 0 }] },
+      body: { pricePerSession: 120000, durationMinutes: 120 },
+    });
+    assert.equal(updatedType.status, 200, JSON.stringify(updatedType.json));
+    assert.equal(updatedType.json.institutionFee, 50000);
+
+    const publicTypes = await api('/wali/jenis-sesi', {
+      token: state.wali.token,
+    });
+    assert.equal(publicTypes.status, 200);
+    assert.ok(publicTypes.json.some((row) => row.id === createdType.json.id));
+
+    const removedType = await api(`/pengelola/jenis-sesi/${createdType.json.id}`, {
+      method: 'DELETE',
+      token: state.pengelola.token,
+    });
+    assert.equal(removedType.status, 200);
+    assert.equal(removedType.json.isActive, false);
+  });
+
+  it('transaksi lama memakai snapshot jenis sesi saat master diubah', async () => {
+    const before = await api('/pengelola/jadwal/pr-aisyah', {
+      token: state.pengelola.token,
+    });
+    assert.equal(before.status, 200, JSON.stringify(before.json));
+    assert.equal(before.json.sessionType.pricePerSession, 75000);
+
+    const changed = await api('/pengelola/jenis-sesi/st-bimbel-smp', {
+      method: 'PUT',
+      token: state.pengelola.token,
+      body: { pricePerSession: 76000 },
+    });
+    assert.equal(changed.status, 200, JSON.stringify(changed.json));
+    assert.equal(changed.json.pricePerSession, 76000);
+    try {
+      const after = await api('/pengelola/jadwal/pr-aisyah', {
+        token: state.pengelola.token,
+      });
+      assert.equal(after.status, 200);
+      assert.equal(after.json.sessionType.pricePerSession, 75000);
+    } finally {
+      await api('/pengelola/jenis-sesi/st-bimbel-smp', {
+        method: 'PUT',
+        token: state.pengelola.token,
+        body: { pricePerSession: 75000 },
+      });
+    }
+  });
+
+  it('pendaftaran menolak mapel yang tidak tersedia untuk jenjang siswa', async () => {
+    const invalid = await api('/wali/pendaftaran', {
+      method: 'POST',
+      token: state.wali.token,
+      body: {
+        parentName: 'Sari Wulandari',
+        parentPhone: '081234567890',
+        studentName: `Mapel Salah Jenjang ${Date.now()}`,
+        grade: '5 SD',
+        school: 'SD Uji',
+        address: 'Jl. Uji No. 1, Bangkalan',
+        subjectIds: ['sub-fisika'],
+        sessionTypeId: 'st-bimbel-sd',
+        frequency: '1x seminggu',
+        days: ['Senin'],
+        startTime: '16.00',
+      },
     });
     assert.equal(invalid.status, 422);
-    assert.ok(Array.isArray(invalid.json.error.details));
-
-    const saved = await api('/pengelola/tarif', {
-      method: 'PUT',
-      token: state.pengelola.token,
-      body: { rates: current.json.rates },
-    });
-    assert.equal(saved.status, 200, JSON.stringify(saved.json));
-    assert.deepEqual(saved.json.rates.length, current.json.rates.length);
+    assert.equal(invalid.json.error.code, 'VALIDATION_ERROR');
+    assert.equal(invalid.json.error.details[0].field, 'subjectIds');
   });
 
   it('terbitkan tagihan idempoten + generatedAt + alias periode', async () => {

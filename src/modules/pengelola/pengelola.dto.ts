@@ -31,19 +31,6 @@ export class SendOfferDto {
   @IsString() @IsOptional() message?: string;
 }
 
-export class TariffRateDto {
-  @IsString() @MinLength(1) level!: string;
-  @IsString() @IsOptional() subject?: string | null;
-  @IsInt() @Min(1) pricePerSession!: number;
-}
-
-export class SaveTariffsDto {
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => TariffRateDto)
-  rates!: TariffRateDto[];
-}
-
 export class IssueBillsDto {
   @IsString() @IsOptional() month?: string;
 }
@@ -54,10 +41,10 @@ export class DeclineOfferDto {
 }
 
 export class ScheduleSessionDto {
-  @IsString() @MinLength(1) subject!: string;
+  @IsString() @MinLength(1) subjectId!: string;
   @IsString() @MinLength(1) day!: string;
   @IsString() @MinLength(1) start!: string;
-  @IsString() @MinLength(1) end!: string;
+  @IsString() @IsOptional() end?: string;
 }
 
 export class SaveScheduleDto {
@@ -118,7 +105,8 @@ export class RegistrationEditDto {
   // Temuan #17: sapaan boleh diperbaiki manual, tidak ditebak dari nama.
   @IsString() @IsOptional() parentSalutation?: string;
   @IsString() @IsOptional() parentPhone?: string;
-  @IsArray() @IsString({ each: true }) @IsOptional() subjects?: string[];
+  @IsArray() @IsString({ each: true }) @IsOptional() subjectIds?: string[];
+  @IsString() @IsOptional() sessionTypeId?: string;
   @IsArray() @IsString({ each: true }) @IsOptional() days?: string[];
   @IsString() @IsOptional() startTime?: string;
   @IsString() @IsOptional() frequency?: string;
@@ -135,7 +123,7 @@ export class TutorInputDto {
   // Temuan #8: password sementara dikirim lewat email, jadi email wajib.
   @IsString() @MinLength(1) email!: string;
   @IsString() @IsOptional() education?: string;
-  @IsArray() @IsString({ each: true }) subjects!: string[];
+  @IsArray() @IsString({ each: true }) subjectIds!: string[];
   @IsArray() @IsString({ each: true }) levels!: string[];
   @IsArray() @IsString({ each: true }) days!: string[];
   @IsString() @MinLength(1) from!: string;
@@ -143,7 +131,6 @@ export class TutorInputDto {
   @IsString() @IsOptional() address?: string;
   @Type(() => Number) @IsNumber() @IsOptional() @Min(-90) @Max(90) lat?: number;
   @Type(() => Number) @IsNumber() @IsOptional() @Min(-180) @Max(180) lng?: number;
-  @Type(() => Number) @IsNumber() @Min(0) rate!: number;
 }
 
 export class AccountInputDto {

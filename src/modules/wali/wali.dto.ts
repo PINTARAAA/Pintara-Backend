@@ -24,7 +24,8 @@ export class PendaftaranDto {
   @IsString() @MinLength(1) address!: string;
   @Type(() => Number) @IsNumber() @IsOptional() @Min(-90) @Max(90) lat?: number;
   @Type(() => Number) @IsNumber() @IsOptional() @Min(-180) @Max(180) lng?: number;
-  @IsArray() @IsString({ each: true }) subjects!: string[];
+  @IsArray() @IsString({ each: true }) subjectIds!: string[];
+  @IsString() @MinLength(1) sessionTypeId!: string;
   @IsString() @MinLength(1) frequency!: string;
   @IsString() @IsOptional() notes?: string;
   @IsArray() @IsString({ each: true }) days!: string[];

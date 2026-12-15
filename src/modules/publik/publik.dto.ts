@@ -13,7 +13,7 @@ export class ConsultationDto {
   @IsString() @MinLength(1) whatsapp!: string;
   @IsEmail() @IsOptional() email?: string;
   @IsString() @IsOptional() studentLevel?: string;
-  @IsArray() @IsString({ each: true }) @IsOptional() subjects?: string[];
+  @IsArray() @IsString({ each: true }) @IsOptional() subjectIds?: string[];
   @IsString() @IsOptional() district?: string;
   @IsString() @IsOptional() message?: string;
 }

@@ -7,6 +7,7 @@ import { CredentialsService } from './credentials.service';
 import { OffersService } from './offers.service';
 import { BillingService } from './billing.service';
 import { HonorService } from './honor.service';
+import { MasterDataService } from './master-data.service';
 
 @Global()
 @Module({
@@ -19,6 +20,7 @@ import { HonorService } from './honor.service';
     OffersService,
     BillingService,
     HonorService,
+    MasterDataService,
   ],
   exports: [
     AccessService,
@@ -29,6 +31,7 @@ import { HonorService } from './honor.service';
     OffersService,
     BillingService,
     HonorService,
+    MasterDataService,
   ],
 })
 export class SharedModule {}

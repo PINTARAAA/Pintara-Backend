@@ -17,7 +17,7 @@
     "db:studio": "prisma studio",
     "db:reset": "prisma migrate reset --force",
     "smoke": "node scripts/smoke.mjs",
-    "test": "node --test tests/",
+    "test": "node --test tests/*.test.mjs",
     "start:debug": "node node_modules/@nestjs/cli/bin/nest.js start --debug --watch",
     "postinstall": "prisma generate"
   },
