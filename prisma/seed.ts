@@ -340,6 +340,9 @@ async function main() {
   const latestByPair = new Set<string>();
   const latestByPairSubject = new Set<string>();
   const seenByPair = new Map<string, number>();
+  // Fixture keberatan harus tetap ada walau sesi terakhir Aisyah kebetulan
+  // IPA; pilih sesi Matematika terakhir per pasangan, bukan sesi terakhir.
+  const latestMathByPair = new Set<string>();
   for (const [index, lesson] of past.entries()) {
     const firstForPair = !latestByPair.has(lesson.pairId);
     latestByPair.add(lesson.pairId);
@@ -348,6 +351,10 @@ async function main() {
     latestByPairSubject.add(pairSubjectKey);
     const pairIndex = seenByPair.get(lesson.pairId) ?? 0;
     seenByPair.set(lesson.pairId, pairIndex + 1);
+    const firstMathForPair = !latestMathByPair.has(lesson.pairId);
+    if (lesson.subject === 'Matematika') {
+      latestMathByPair.add(lesson.pairId);
+    }
     if (
       firstForPair &&
       ['s-dimas', 's-rizky'].includes(lesson.pair.studentId)
@@ -363,6 +370,7 @@ async function main() {
     if (ageDays <= 10 && index % 3 === 0) validation = 'belum_divalidasi';
     if (
       firstForPairSubject &&
+      firstMathForPair &&
       lesson.pair.studentId === 's-aisyah' &&
       lesson.subject === 'Matematika'
     ) {

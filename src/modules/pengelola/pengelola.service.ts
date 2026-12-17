@@ -1738,7 +1738,8 @@ export class PengelolaService {
     const lessons = await this.prisma.lessonSession.findMany({
       where: { start: { gte: active, lte: monthEnd(active) } },
       include: {
-        attendance: true,
+        // Temuan #27: pengelola perlu membuka dokumentasi saat meninjau.
+        attendance: { include: { attachment: true } },
         pair: {
           include: {
             tutor: { include: { user: true } },
@@ -1961,7 +1962,7 @@ export class PengelolaService {
     const session = await this.prisma.lessonSession.findUnique({
       where: { id: sessionId },
       include: {
-        attendance: { include: { correction: true } },
+        attendance: { include: { correction: true, attachment: true } },
         pair: {
           include: {
             tutor: { include: { user: true } },
@@ -1987,7 +1988,7 @@ export class PengelolaService {
     const session = await this.prisma.lessonSession.findUnique({
       where: { id: sessionId },
       include: {
-        attendance: true,
+        attendance: { include: { attachment: true } },
         pair: {
           include: {
             tutor: { include: { user: true } },
@@ -2007,6 +2008,7 @@ export class PengelolaService {
     }
     const record = await this.prisma.attendanceRecord.update({
       where: { id: session.attendance.id },
+      include: { attachment: true },
       data: {
         validation: 'sudah_divalidasi',
         validatedAt: new Date(),
