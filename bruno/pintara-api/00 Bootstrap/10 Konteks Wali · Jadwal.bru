@@ -1,0 +1,45 @@
+meta {
+  name: 10 Konteks Wali · Jadwal
+  type: http
+  seq: 10
+}
+
+get {
+  url: {{baseUrl}}/wali/jadwal
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const routines = b.routines || [];
+  const pending = new Set((b.pendingRequests || []).map((x) => x.routineId || x.routine?.id));
+  const free = routines.filter((x) => !pending.has(x.id));
+  const first = free[0] || routines[0] || {};
+  const second = free[1] || routines[1] || first;
+  bru.setVar("waliStudentId", b.activeStudentId || "");
+  bru.setVar("waliRoutineId", first.id || "");
+  bru.setVar("waliRoutineSubject", first.subject || "");
+  bru.setVar("waliRoutine2Id", second.id || "");
+  bru.setVar("waliRoutine2Subject", second.subject || "");
+  bru.setVar("waliSessionId", (b.week?.sessions || [])[0]?.id || "");
+  bru.setVar("waliChangeRequestId", (b.pendingRequests || [])[0]?.id || "cr-0001");
+  bru.setVar("waliChangeRequestStatus", (b.pendingRequests || [])[0]?.status || "ditinjau_pengelola");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("memuat routines", function () {
+    expect(res.getBody().routines).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil siswa aktif, sesi rutin tanpa pengajuan berjalan, sesi minggu ini, dan pengajuan berjalan.
+}

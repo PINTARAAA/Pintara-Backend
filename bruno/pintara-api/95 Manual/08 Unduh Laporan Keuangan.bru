@@ -1,0 +1,30 @@
+meta {
+  name: 08 Unduh Laporan Keuangan
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/pengelola/laporan-keuangan/unduh
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "month": "{{pengelolaMonthStart}}",
+    "type": "lengkap",
+    "format": "xlsx"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+}

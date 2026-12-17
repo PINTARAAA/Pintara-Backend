@@ -1,0 +1,32 @@
+meta {
+  name: 10 Ubah Status Siswa
+  type: http
+  seq: 10
+}
+
+patch {
+  url: {{baseUrl}}/pengelola/siswa/{{pengelolaStudentId}}/status
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "status": "aktif"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Penonaktifan ditolak `409 active_schedule` bila masih ada jadwal aktif.
+}

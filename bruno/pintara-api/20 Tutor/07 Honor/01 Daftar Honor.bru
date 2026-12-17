@@ -1,0 +1,23 @@
+meta {
+  name: 01 Daftar Honor
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/tutor/honor
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}

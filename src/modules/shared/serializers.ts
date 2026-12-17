@@ -431,8 +431,15 @@ export function serializeChangeRequest(request: any) {
     scope: request.scope,
     effectiveDate: request.effectiveDate,
     reason: request.reason,
+    initiatedByRole: request.initiatedByRole ?? 'wali',
+    confirmations: {
+      wali: request.waliConfirmedAt ?? null,
+      tutor: request.tutorConfirmedAt ?? null,
+    },
     status: request.status,
     submittedAt: request.submittedAt,
+    ...(request.reviewedAt ? { reviewedAt: request.reviewedAt } : {}),
+    ...(request.decisionNote ? { decisionNote: request.decisionNote } : {}),
   };
 }
 
@@ -489,6 +496,18 @@ export function serializePayment(payment: any) {
     createdAt: payment.createdAt,
     paidAt: payment.paidAt ?? null,
     source: payment.source === 'pengelola' ? 'pengelola' : 'aplikasi',
+    // Payment gateway: field tambahan hanya muncul untuk transaksi gateway,
+    // sehingga bentuk transaksi lama/manual tidak berubah.
+    ...(payment.provider && payment.provider !== 'manual'
+      ? { provider: payment.provider }
+      : {}),
+    ...(payment.channel ? { channel: payment.channel } : {}),
+    ...(payment.paymentUrl ? { paymentUrl: payment.paymentUrl } : {}),
+    ...(payment.snapToken ? { token: payment.snapToken } : {}),
+    ...(payment.expiresAt ? { expiresAt: payment.expiresAt } : {}),
+    ...(payment.failureReason
+      ? { failureReason: payment.failureReason }
+      : {}),
     ...(typeof payment.bill?.total === 'number'
       ? { balanceAfter: balanceAfter(payment) }
       : {}),

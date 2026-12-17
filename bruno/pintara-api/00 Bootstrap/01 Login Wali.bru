@@ -1,0 +1,43 @@
+meta {
+  name: 01 Login Wali
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "identifier": "sari.wulandari",
+    "password": "pintara123"
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() !== 200) throw new Error("Login wali gagal: " + JSON.stringify(b));
+  bru.setVar("waliToken", b.token);
+  bru.setVar("waliUserId", b.id);
+  bru.setVar("waliName", b.name);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("token tersimpan", function () {
+    expect(bru.getVar("waliToken")).to.be.a("string").and.not.empty;
+  });
+}
+
+docs {
+  Menyimpan `waliToken` dan `waliUserId`. Akun seed: sari.wulandari / pintara123.
+}

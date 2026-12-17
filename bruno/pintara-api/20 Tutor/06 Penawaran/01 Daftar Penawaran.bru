@@ -1,0 +1,26 @@
+meta {
+  name: 01 Daftar Penawaran
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/tutor/penawaran
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["waiting", "history"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}

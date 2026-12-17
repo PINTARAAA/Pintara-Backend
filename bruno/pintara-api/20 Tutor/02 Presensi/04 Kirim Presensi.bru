@@ -1,0 +1,38 @@
+meta {
+  name: 04 Kirim Presensi
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/tutor/presensi/{{tutorFillLessonId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "held": true,
+    "actualStart": "16.00",
+    "actualEnd": "17.30",
+    "studentPresent": true,
+    "topic": "Latihan soal (Bruno)",
+    "notes": "Siswa aktif.",
+    "cancelReason": null
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Mengisi presensi sesi. Sesi milik tutor lain `404`; presensi final `409`.
+}

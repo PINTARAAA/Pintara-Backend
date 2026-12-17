@@ -1,0 +1,26 @@
+meta {
+  name: 02 Riwayat Les per Bulan
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/wali/riwayat-les
+  body: none
+  auth: none
+}
+
+params:query {
+  siswa: {{waliStudentId}}
+  bulan: {{waliMonth}}
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

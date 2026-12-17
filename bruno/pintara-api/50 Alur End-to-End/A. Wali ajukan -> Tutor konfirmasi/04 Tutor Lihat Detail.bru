@@ -1,0 +1,25 @@
+meta {
+  name: 04 Tutor Lihat Detail
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/tutor/pengajuan-jadwal/{{e2eWaliRequestId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("status & pengaju benar", function () {
+    expect(res.getBody().status).to.equal("konfirmasi_tutor");
+    expect(res.getBody().initiatedByRole).to.equal("wali");
+  });
+}

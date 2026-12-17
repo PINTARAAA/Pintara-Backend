@@ -1,0 +1,41 @@
+meta {
+  name: 34 Konteks Pengelola · Presensi
+  type: http
+  seq: 34
+}
+
+get {
+  url: {{baseUrl}}/pengelola/presensi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("pengelolaObjectionSessionId", (b.objections || [])[0]?.id || "");
+  const d = b.month ? new Date(b.month) : new Date();
+  const month = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0");
+  bru.setVar("pengelolaMonth", month);
+  bru.setVar("pengelolaMonthStart", month + "-01");
+  const next = new Date(d.getFullYear(), d.getMonth() + 2, 1);
+  bru.setVar("futureMonth", next.getFullYear() + "-" + String(next.getMonth() + 1).padStart(2, "0"));
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["months", "month"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}
+
+docs {
+  Mengambil bulan aktif dan sesi yang sedang keberatan.
+}

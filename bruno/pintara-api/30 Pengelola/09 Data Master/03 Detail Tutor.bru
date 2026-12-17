@@ -1,0 +1,26 @@
+meta {
+  name: 03 Detail Tutor
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/pengelola/tutor/{{pengelolaTutorId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["id", "name", "subjects", "activeSchedules"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}

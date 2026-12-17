@@ -1,0 +1,26 @@
+meta {
+  name: 09 Detail Siswa
+  type: http
+  seq: 9
+}
+
+get {
+  url: {{baseUrl}}/pengelola/siswa/{{pengelolaStudentId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["id", "guardian", "lessons"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}

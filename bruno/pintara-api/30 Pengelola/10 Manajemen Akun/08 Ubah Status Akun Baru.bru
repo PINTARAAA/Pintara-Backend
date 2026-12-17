@@ -1,0 +1,28 @@
+meta {
+  name: 08 Ubah Status Akun Baru
+  type: http
+  seq: 8
+}
+
+patch {
+  url: {{baseUrl}}/pengelola/akun/{{pengelolaNewAccountId}}/status
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "status": "aktif"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}

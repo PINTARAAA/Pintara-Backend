@@ -1,0 +1,32 @@
+meta {
+  name: 06 Catat Pembayaran Tagihan (multipart)
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/pengelola/tagihan/{{pengelolaBillId}}/pembayaran
+  body: multipartForm
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+body:multipart-form {
+  amount: {{pengelolaBillRemaining}}
+  paidAt: 2026-12-05T00:00:00.000Z
+  method: Transfer bank
+  proof: @file(./fixtures/sample.pdf)
+}
+
+tests {
+  test("status sesuai (200 / 400)", function () {
+    expect([200, 400]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Mengirim bukti pembayaran sebagai multipart `proof` (JPG/PNG/PDF maks. 5 MB).
+}

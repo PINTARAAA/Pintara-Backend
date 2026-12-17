@@ -1,0 +1,32 @@
+meta {
+  name: 39 Konteks Pengelola · Data Master Siswa
+  type: http
+  seq: 39
+}
+
+get {
+  url: {{baseUrl}}/pengelola/siswa
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("pengelolaStudentId", (Array.isArray(b) ? b[0]?.id : "") || "s-aisyah");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil ID siswa pertama.
+}

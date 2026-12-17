@@ -1,0 +1,30 @@
+meta {
+  name: 01 Ambil Jadwal Wali
+  type: http
+  seq: 1
+}
+
+get {
+  url: {{baseUrl}}/wali/jadwal
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const pending = new Set((b.pendingRequests || []).map((x) => x.routineId));
+  const routine = (b.routines || []).find((x) => !pending.has(x.id));
+  if (!routine) throw new Error("Tidak ada rutin tanpa pengajuan berjalan. Jalankan npm run db:seed lalu ulangi.");
+  bru.setVar("e2eWaliRoutineId", routine.id);
+  bru.setVar("e2eWaliRoutineLabel", routine.subject + " · hari " + routine.weekday + " " + routine.startTime);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

@@ -1,0 +1,33 @@
+meta {
+  name: 05 Wali Konfirmasi
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/wali/pengajuan-jadwal/{{e2eTutorRequestId}}/konfirmasi
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "approved": true,
+    "note": "Jadwal baru cocok."
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("disetujui & diterapkan", function () {
+    expect(res.getBody().status).to.equal("disetujui");
+    expect(res.getBody().confirmations.wali).to.be.a("string");
+  });
+}

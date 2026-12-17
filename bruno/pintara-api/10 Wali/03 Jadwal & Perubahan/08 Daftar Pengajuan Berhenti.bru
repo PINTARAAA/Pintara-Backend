@@ -1,0 +1,30 @@
+meta {
+  name: 08 Daftar Pengajuan Berhenti
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/wali/pengajuan-berhenti
+  body: none
+  auth: none
+}
+
+params:query {
+  siswa: {{waliStudentId}}
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (!bru.getVar("waliStopRequestId") && Array.isArray(b) && b[0]) bru.setVar("waliStopRequestId", b[0].id);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

@@ -1,0 +1,30 @@
+meta {
+  name: 24 Konteks Tutor · Notifikasi
+  type: http
+  seq: 24
+}
+
+get {
+  url: {{baseUrl}}/tutor/notifikasi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("tutorNotificationId", (b.unread || [])[0]?.id || (b.read || [])[0]?.id || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Mengambil satu ID notifikasi tutor.
+}

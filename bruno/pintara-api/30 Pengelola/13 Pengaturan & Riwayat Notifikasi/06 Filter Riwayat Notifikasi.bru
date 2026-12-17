@@ -1,0 +1,27 @@
+meta {
+  name: 06 Filter Riwayat Notifikasi
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/pengelola/riwayat-notifikasi
+  body: none
+  auth: none
+}
+
+params:query {
+  status: gagal
+  jenis: pengingat-presensi
+  periode: bulan-ini
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

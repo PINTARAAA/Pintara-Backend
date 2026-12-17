@@ -1526,6 +1526,137 @@ describe('Pengelola · Pengaturan & Riwayat Notifikasi', () => {
   });
 });
 
+describe('Konfirmasi perubahan jadwal', () => {
+  it('pengajuan wali -> pengelola setuju -> tutor konfirmasi -> disetujui', async () => {
+    const live = await api('/wali/jadwal', { token: state.wali.token });
+    assert.equal(live.status, 200);
+    const busy = new Set(
+      (live.json.pendingRequests ?? []).map((item) => item.routineId),
+    );
+    const routine = (live.json.routines ?? []).find(
+      (item) => !busy.has(item.id),
+    );
+    if (!routine) return;
+
+    const created = await api('/wali/pengajuan-jadwal', {
+      method: 'POST',
+      token: state.wali.token,
+      body: {
+        routineId: routine.id,
+        scope: 'sekali',
+        day: 'Minggu',
+        startTime: '08.00',
+        reason: 'Uji e2e konfirmasi tutor',
+      },
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    assert.equal(created.json.initiatedByRole, 'wali');
+    assert.equal(typeof created.json.confirmations.wali, 'string');
+    assert.equal(created.json.confirmations.tutor, null);
+
+    const review = await api(
+      `/pengelola/pengajuan-jadwal/${created.json.id}`,
+      { token: state.pengelola.token },
+    );
+    assert.equal(review.status, 200);
+    if (review.json.conflict) return;
+
+    const approved = await api(
+      `/pengelola/pengajuan-jadwal/${created.json.id}`,
+      {
+        method: 'POST',
+        token: state.pengelola.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(approved.status, 200, JSON.stringify(approved.json));
+    assert.equal(approved.json.status, 'konfirmasi_tutor');
+    assert.equal(approved.json.initiatedByRole, 'wali');
+    assert.equal(typeof approved.json.confirmations.wali, 'string');
+    assert.equal(approved.json.confirmations.tutor, null);
+
+    const detail = await api(`/tutor/pengajuan-jadwal/${created.json.id}`, {
+      token: state.tutor.token,
+    });
+    assert.equal(detail.status, 200, JSON.stringify(detail.json));
+    assert.equal(detail.json.status, 'konfirmasi_tutor');
+
+    const confirmed = await api(
+      `/tutor/pengajuan-jadwal/${created.json.id}/konfirmasi`,
+      {
+        method: 'POST',
+        token: state.tutor.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
+    assert.equal(confirmed.json.status, 'disetujui');
+    assert.equal(typeof confirmed.json.confirmations.tutor, 'string');
+
+    const duplicate = await api(
+      `/tutor/pengajuan-jadwal/${created.json.id}/konfirmasi`,
+      {
+        method: 'POST',
+        token: state.tutor.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(duplicate.status, 409);
+    assert.equal(duplicate.json.error.code, 'already_processed');
+  });
+
+  it('pengajuan tutor -> pengelola setuju -> wali konfirmasi -> disetujui', async () => {
+    const live = await api('/wali/jadwal', { token: state.wali.token });
+    assert.equal(live.status, 200);
+    const busy = new Set(
+      (live.json.pendingRequests ?? []).map((item) => item.routineId),
+    );
+    const routine = (live.json.routines ?? []).find(
+      (item) => !busy.has(item.id),
+    );
+    if (!routine) return;
+
+    const created = await api('/tutor/pengajuan-jadwal', {
+      method: 'POST',
+      token: state.tutor.token,
+      body: {
+        sessionId: routine.id,
+        scope: 'sekali',
+        day: 'Minggu',
+        startTime: '10.00',
+        reason: 'Uji e2e konfirmasi wali',
+      },
+    });
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    assert.equal(created.json.initiatedByRole, 'tutor');
+    assert.equal(typeof created.json.confirmations.tutor, 'string');
+    assert.equal(created.json.confirmations.wali, null);
+
+    const approved = await api(
+      `/pengelola/pengajuan-jadwal/${created.json.id}`,
+      {
+        method: 'POST',
+        token: state.pengelola.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(approved.status, 200, JSON.stringify(approved.json));
+    assert.equal(approved.json.status, 'konfirmasi_wali');
+
+    const confirmed = await api(
+      `/wali/pengajuan-jadwal/${created.json.id}/konfirmasi`,
+      {
+        method: 'POST',
+        token: state.wali.token,
+        body: { approved: true },
+      },
+    );
+    assert.equal(confirmed.status, 200, JSON.stringify(confirmed.json));
+    assert.equal(confirmed.json.status, 'disetujui');
+    assert.equal(typeof confirmed.json.confirmations.wali, 'string');
+  });
+});
+
 describe('Kontrak error & validasi', () => {
   it('validasi DTO mengembalikan detail per field', async () => {
     const { status, json } = await api('/wali/pengajuan-jadwal', {
@@ -1933,7 +2064,14 @@ describe('Temuan Fase 4', () => {
 });
 
 describe('Temuan Fase 5 · pengingat otomatis (#37b)', () => {
-  const TUTOR_KINDS = ['presensi', 'keberatan', 'pengingat', 'rekap', 'honor'];
+  const TUTOR_KINDS = [
+    'presensi',
+    'keberatan',
+    'pengingat',
+    'rekap',
+    'honor',
+    'jadwal',
+  ];
   const WALI_KINDS = ['validasi', 'tagihan', 'jadwal', 'pembayaran', 'les'];
   const PENGELOLA_KINDS = [
     'pendaftaran',
@@ -2792,6 +2930,155 @@ describe('Temuan Fase 6 · tarif & tagihan (#42)', () => {
     });
     assert.equal(alias.status, 200);
     assert.equal(alias.json.month, bills.json.month);
+  });
+});
+
+describe('Temuan Fase 6 · pembayaran gateway', () => {
+  it('mode mock: pending, webhook idempotent, nominal salah, dan kedaluwarsa', async () => {
+    const probe = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId: 'probe', amount: 1 },
+    });
+    // Server memakai PAYMENT_PROVIDER=midtrans: alur mock tidak tersedia.
+    if (probe.status === 404) return;
+
+    const bills = await api('/wali/tagihan', { token: state.wali.token });
+    assert.equal(bills.status, 200);
+    const bill = bills.json.priority ?? bills.json.others[0];
+    if (!bill) return;
+    const remaining = bill.total - bill.paid;
+    if (remaining <= 0) return;
+
+    const nominal = Math.min(1000, remaining);
+    const [created, concurrent] = await Promise.all([
+      api(`/wali/tagihan/${bill.id}/bayar`, {
+        method: 'POST',
+        token: state.wali.token,
+        body: { nominal, simulatePending: true },
+      }),
+      api(`/wali/tagihan/${bill.id}/bayar`, {
+        method: 'POST',
+        token: state.wali.token,
+        body: { nominal, simulatePending: true },
+      }),
+    ]);
+    assert.equal(created.status, 200, JSON.stringify(created.json));
+    assert.equal(concurrent.status, 200, JSON.stringify(concurrent.json));
+    hasKeys(created.json, ['payment', 'bill']);
+    assert.equal(created.json.payment.status, 'menunggu');
+    assert.equal(
+      concurrent.json.payment.id,
+      created.json.payment.id,
+      'dua permintaan bersamaan harus memakai transaksi yang sama',
+    );
+    assert.equal(created.json.bill.paid, bill.paid, 'tagihan belum boleh berubah');
+    assert.ok(created.json.payment.expiresAt, 'transaksi pending harus punya expiresAt');
+    assert.equal(created.json.payment.provider, 'mock');
+
+    const orderId = created.json.payment.id;
+    const amount = created.json.payment.amount;
+
+    // Permintaan bayar kedua dengan nominal berbeda ditolak selama pending.
+    const conflicting = await api(`/wali/tagihan/${bill.id}/bayar`, {
+      method: 'POST',
+      token: state.wali.token,
+      body: { nominal: Math.min(500, remaining), simulatePending: true },
+    });
+    assert.equal(conflicting.status, 409, JSON.stringify(conflicting.json));
+    assert.equal(conflicting.json.error.code, 'payment_pending');
+
+    // Nominal webhook tidak cocok: diabaikan, status tetap menunggu.
+    const mismatch = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId, amount: amount + 1, status: 'berhasil' },
+    });
+    assert.equal(mismatch.status, 200);
+    assert.equal(mismatch.json.ignored, true);
+    assert.equal(mismatch.json.reason, 'amount_mismatch');
+
+    const stillPending = await api(`/wali/pembayaran/${orderId}`, {
+      token: state.wali.token,
+    });
+    assert.equal(stillPending.json.payment.status, 'menunggu');
+
+    const settled = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId, amount, status: 'berhasil' },
+    });
+    assert.equal(settled.status, 200, JSON.stringify(settled.json));
+    assert.equal(settled.json.status, 'berhasil');
+
+    const afterSettle = await api(`/wali/pembayaran/${orderId}`, {
+      token: state.wali.token,
+    });
+    assert.equal(afterSettle.json.payment.status, 'berhasil');
+    assert.equal(afterSettle.json.bill.paid, bill.paid + amount);
+
+    // Webhook yang sama datang lagi tidak boleh menambah Bill.paid.
+    const duplicate = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId, amount, status: 'berhasil' },
+    });
+    assert.equal(duplicate.status, 200);
+    assert.equal(duplicate.json.ignored, true);
+    const afterDuplicate = await api(`/wali/pembayaran/${orderId}`, {
+      token: state.wali.token,
+    });
+    assert.equal(afterDuplicate.json.bill.paid, afterSettle.json.bill.paid);
+
+    // Transaksi pending yang kedaluwarsa tidak mengubah tagihan.
+    const rest = afterSettle.json.bill.total - afterSettle.json.bill.paid;
+    if (rest > 0) {
+      const expiring = await api(`/wali/tagihan/${bill.id}/bayar`, {
+        method: 'POST',
+        token: state.wali.token,
+        body: { nominal: Math.min(500, rest), simulatePending: true },
+      });
+      assert.equal(expiring.status, 200, JSON.stringify(expiring.json));
+      const expired = await api('/publik/pembayaran/mock', {
+        method: 'POST',
+        body: {
+          orderId: expiring.json.payment.id,
+          amount: expiring.json.payment.amount,
+          status: 'kedaluwarsa',
+        },
+      });
+      assert.equal(expired.status, 200);
+      const afterExpire = await api(
+        `/wali/pembayaran/${expiring.json.payment.id}`,
+        { token: state.wali.token },
+      );
+      assert.equal(afterExpire.json.payment.status, 'kedaluwarsa');
+      assert.equal(afterExpire.json.bill.paid, afterSettle.json.bill.paid);
+    }
+
+    // Endpoint webhook Midtrans tidak boleh aktif saat provider mock.
+    const midtrans = await api('/publik/pembayaran/midtrans', {
+      method: 'POST',
+      body: {},
+    });
+    assert.equal(midtrans.status, 404);
+  });
+
+  it('midtrans menolak signature yang tidak valid tanpa mengubah data', async () => {
+    const probe = await api('/publik/pembayaran/mock', {
+      method: 'POST',
+      body: { orderId: 'probe', amount: 1 },
+    });
+    // Hanya dapat diuji saat server dikonfigurasi dengan provider Midtrans.
+    if (probe.status !== 404) return;
+
+    const invalid = await api('/publik/pembayaran/midtrans', {
+      method: 'POST',
+      body: {
+        order_id: 'TRX-00000000-0000',
+        status_code: '200',
+        gross_amount: '1000.00',
+        transaction_status: 'settlement',
+        signature_key: '0'.repeat(128),
+      },
+    });
+    assert.equal(invalid.status, 401, JSON.stringify(invalid.json));
   });
 });
 

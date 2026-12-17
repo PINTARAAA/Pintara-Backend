@@ -1,0 +1,40 @@
+meta {
+  name: 09 Buat Transaksi Kedua
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/wali/tagihan/{{gwBillId}}/bayar
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "nominal": {{gwAmount2}},
+    "simulatePending": true
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() === 200 && b.payment) {
+    bru.setVar("gwOrderId2", b.payment.id);
+    bru.setVar("gwAmount2", String(b.payment.amount));
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("transaksi kedua menunggu", function () {
+    expect(res.getBody().payment.status).to.equal("menunggu");
+  });
+}

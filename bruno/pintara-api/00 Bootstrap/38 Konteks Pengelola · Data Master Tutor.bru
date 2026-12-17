@@ -1,0 +1,32 @@
+meta {
+  name: 38 Konteks Pengelola · Data Master Tutor
+  type: http
+  seq: 38
+}
+
+get {
+  url: {{baseUrl}}/pengelola/tutor
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("pengelolaTutorId", (Array.isArray(b) ? b[0]?.id : "") || "tt-budi");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil ID tutor pertama.
+}

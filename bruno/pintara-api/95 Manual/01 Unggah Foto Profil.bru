@@ -1,0 +1,29 @@
+meta {
+  name: 01 Unggah Foto Profil
+  type: http
+  seq: 1
+}
+
+put {
+  url: {{baseUrl}}/auth/me/foto
+  body: multipartForm
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+body:multipart-form {
+  file: @file(./fixtures/sample.png)
+}
+
+tests {
+  test("status sesuai (200 / 422)", function () {
+    expect([200, 422]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  JPG/PNG/WEBP maks. 2 MB. Memakai fixture `fixtures/sample.png`.
+}

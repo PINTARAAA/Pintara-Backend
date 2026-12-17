@@ -1,0 +1,25 @@
+meta {
+  name: 10 Buat Akun dari Konsultasi
+  type: http
+  seq: 10
+}
+
+post {
+  url: {{baseUrl}}/pengelola/konsultasi/{{pengelolaConsultationId}}/akun
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (201 / 409 / 422)", function () {
+    expect([201, 409, 422]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  `409 already_processed` bila akun konsultasi ini sudah dibuat.
+}

@@ -1,0 +1,27 @@
+meta {
+  name: 02 Riwayat Les Terfilter
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/pengelola/riwayat-les
+  body: none
+  auth: none
+}
+
+params:query {
+  bulan: {{pengelolaMonth}}
+  tutorId: {{pengelolaHonorTutorId}}
+  siswaId: {{pengelolaStudentId}}
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

@@ -1,0 +1,25 @@
+meta {
+  name: 11 Pastikan Tagihan Tidak Berubah
+  type: http
+  seq: 11
+}
+
+get {
+  url: {{baseUrl}}/wali/pembayaran/{{gwOrderId2}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("gagal tidak menambah paid", function () {
+    expect(res.getBody().payment.status).to.equal("kedaluwarsa");
+    expect(res.getBody().bill.paid).to.equal(Number(bru.getVar("gwBillPaidAfter")));
+  });
+}

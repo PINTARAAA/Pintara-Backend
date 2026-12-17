@@ -1,0 +1,30 @@
+meta {
+  name: 45 Konteks Pengelola · Notifikasi
+  type: http
+  seq: 45
+}
+
+get {
+  url: {{baseUrl}}/pengelola/notifikasi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("pengelolaNotificationId", (b.unread || [])[0]?.id || (b.read || [])[0]?.id || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Mengambil satu ID notifikasi pengelola.
+}

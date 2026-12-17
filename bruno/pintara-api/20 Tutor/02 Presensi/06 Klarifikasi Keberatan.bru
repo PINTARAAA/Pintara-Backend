@@ -1,0 +1,32 @@
+meta {
+  name: 06 Klarifikasi Keberatan
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/tutor/presensi/{{tutorObjectionLessonId}}/klarifikasi
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "message": "Sesi berlangsung penuh, bukti terlampir (Bruno)."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Hanya saat status `keberatan` dan belum pernah diklarifikasi.
+}

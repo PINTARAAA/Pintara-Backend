@@ -62,6 +62,7 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | wali | `POST /wali/jadwal/:routineId/berhenti` | ✅ | #49 |
 | wali | `POST /wali/pengajuan-jadwal` | ✅ | |
 | wali | `GET /wali/pengajuan-jadwal/${id}` | ✅ | |
+| wali | `POST /wali/pengajuan-jadwal/${id}/konfirmasi` | ✅ | konfirmasi pengajuan tutor |
 | wali | `GET /wali/presensi` | ✅ | |
 | wali | `GET /wali/presensi/${id}` | ✅ | |
 | wali | `POST /wali/presensi/${id}/setujui` | ✅ | |
@@ -92,6 +93,8 @@ path tambahan agar sesuai persis dengan komentar frontend.
 | tutor | `GET /tutor/jadwal` | ✅ | query `?minggu=` |
 | tutor | `GET /tutor/jadwal/${id}` | ✅ | |
 | tutor | `POST /tutor/pengajuan-jadwal` | ✅ | tambahan backend |
+| tutor | `GET /tutor/pengajuan-jadwal/${id}` | ✅ | detail pengajuan milik tutor |
+| tutor | `POST /tutor/pengajuan-jadwal/${id}/konfirmasi` | ✅ | konfirmasi pengajuan wali |
 | tutor | `GET /tutor/penawaran` | ✅ | #41, `{ waiting, history }` |
 | tutor | `GET /tutor/penawaran/${id}` | ✅ | #41 |
 | tutor | `POST /tutor/penawaran/${id}/terima` | ✅ | #41 |
@@ -198,14 +201,14 @@ berubah.
 | `Routine` | `GET /wali/jadwal` → `routines[]` | `{ id, studentId, subject, weekday, startTime, durationMinutes, tutor, location, since, studentName, nextSession, pendingRequest }` |
 | `RoutineDetail` | `GET /wali/jadwal/:id` | bentuk `Routine` |
 | `WaliSchedule` | `GET /wali/jadwal` | `{ students, activeStudentId, pendingRequests, week, routines, unreadNotifications }` |
-| `ChangeRequest` | `POST/GET /wali/pengajuan-jadwal…` | `{ id, routineId, studentId, subject, tutor, durationMinutes, from, to, scope, effectiveDate, reason, status, submittedAt }` |
+| `ChangeRequest` | `POST/GET /wali/pengajuan-jadwal…` | `{ id, routineId, studentId, subject, tutor, durationMinutes, from, to, scope, effectiveDate, reason, initiatedByRole, confirmations: { wali, tutor }, status, submittedAt, reviewedAt?, decisionNote? }` |
 | `AttendanceSession` | `GET /wali/presensi`, `/wali/presensi/:id` | `{ id, studentId, studentName, subject, start, end, tutor, tutorAttendance, studentAttendance, topic, notes, attachments, attachment?:{name,size,url?}, status, … }` |
 | `AttendanceOverview` | `GET /wali/presensi` | `{ pending, history, multipleStudents, unreadNotifications }` |
 | `LessonHistory` | `GET /wali/riwayat-les` | `{ students, studentId, months, month, sessions, summary }` |
 | `BillsOverview` | `GET /wali/tagihan` | `{ priority, others, unreadNotifications }` |
 | `Bill` / `BillItem` | `GET /wali/tagihan`, `/wali/tagihan/:id` | `{ id, number, studentName, period, dueDate, items:[{subject,sessionType,sessions,unitPrice}], total, paid }` |
 | `PaymentResult` | `POST /wali/tagihan/:id/bayar` | `{ payment, bill }` |
-| `Payment` | `GET /wali/pembayaran`, `/wali/pembayaran/:trxId` | `{ id, number, billId, billPeriod, studentName?, amount, method, status, createdAt, paidAt, source, balanceAfter?, proof? }` |
+| `Payment` | `GET /wali/pembayaran`, `/wali/pembayaran/:trxId` | `{ id, number, billId, billPeriod, studentName?, amount, method, status, createdAt, paidAt, source, provider?, channel?, paymentUrl?, token?, expiresAt?, failureReason?, balanceAfter?, proof? }` |
 | `WaliAccount` | `GET /wali/akun` | `{ name, initials, role, email, whatsapp, username, avatarUrl, students, lbbContact, appVersion }` |
 | `RegistrationStatus` | `GET /wali/pendaftaran/…` | `{ registration, contact }` |
 | `NotificationList` | `GET /wali/notifikasi` | `{ unread, read }` |
@@ -218,7 +221,7 @@ Turunan status wali:
 | `RegistrationStage` | `GET /wali/pendaftaran/…` | `menunggu_verifikasi` \| `pencocokan_tutor` \| `selesai` \| `ditolak` |
 | `ScheduleProposal` (#45) | `registration.scheduleProposal` | `{ days, startTime, note?, status, proposedAt, decidedAt?, decisionNote? }` |
 | `BillStatus` | diturunkan dari `paid`/`total` | `belum_bayar` \| `sebagian` \| `lunas` |
-| `PaymentStatus` | `payment.status` | `berhasil` \| `kedaluwarsa` \| `gagal` |
+| `PaymentStatus` | `payment.status` | `menunggu` \| `berhasil` \| `kedaluwarsa` \| `gagal` |
 
 ### Tutor
 
@@ -285,7 +288,8 @@ Turunan status wali:
 | `IssueBillsResult` | `POST /pengelola/tagihan/terbitkan` | `{ month, created, skipped, generatedAt }` (#42) |
 
 `OfferStatus`: `menunggu_konfirmasi` | `diterima` | `ditolak`.
-`ChangeRequestStatus`: `ditinjau_pengelola` | `konfirmasi_tutor` | `disetujui` | `ditolak`.
+`ChangeRequestStatus`: `ditinjau_pengelola` | `konfirmasi_tutor` | `konfirmasi_wali` | `disetujui` | `ditolak`.
+Pengaju otomatis dianggap setuju; hanya pihak lawan yang mengonfirmasi (wali → tutor, tutor → wali).
 `RegistrationStatus`: `menunggu_verifikasi` | `terverifikasi` | `ditolak`.
 
 ### Pengelola · Data Master, Akun, Rekap, Laporan & Notifikasi
@@ -311,7 +315,7 @@ Turunan status wali:
 | `StudentBillList` | `GET /pengelola/tagihan` | `{ months, month, total, paid, remaining, unpaid, partial, paidOff }` |
 | `StudentBillRow` | di dalam daftar | `{ id, studentName, sessions, dueDate, total, remaining, status }` |
 | `StudentBill` | `GET /pengelola/tagihan/:id` | `{ id, number, studentName, guardianName, period, dueDate, items, payments }` |
-| `BillPayment` | di dalam `payments` | `{ id, number?, amount, method, status, createdAt, paidAt, source?, balanceAfter?, proof?, manual? }` — `createdAt` = tanggal bayar (#35), `number`/`source`/`balanceAfter` #54 |
+| `BillPayment` | di dalam `payments` | `{ id, number?, amount, method, status, createdAt, paidAt, source?, provider?, channel?, paymentUrl?, expiresAt?, balanceAfter?, proof?, manual? }` — `createdAt` = tanggal bayar (#35), `number`/`source`/`balanceAfter` #54 |
 | `ManualPaymentInput` | `POST /pengelola/tagihan/:id/pembayaran` | `{ amount, paidAt, method, proof? }`; `proof` boleh berkas multipart, `proofFileId`, atau objek `{ name, size }` lama |
 | `ReportInput` / `ReportFile` | `POST /pengelola/laporan-keuangan/unduh` | `{ month, type, format }` → `{ name, size, url }` |
 | `NotificationSetting` | `GET/PUT /pengelola/pengaturan-notifikasi` | `{ id, group, title, screenTitle, recipient, trigger, activeNote, enabled, channel, timing, template, variables, sample, previewNote }` |
@@ -333,15 +337,24 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
    - `POST /wali/tagihan/:id/bayar` ↔ `POST /wali/tagihan/:id/pembayaran`
 2. **Bentuk pembayaran.** Frontend memanggil `createPayment(id, nominal)` dengan
    body `{ nominal }` dan mengharapkan `PaymentResult = { payment, bill }`.
-   Backend mengikuti bentuk itu; `simulateFailure` opsional menghasilkan
-   `kedaluwarsa` (sesuai mock frontend dan layar "Pembayaran gagal").
-3. **Metode pembayaran.** Backend memilih `QRIS` untuk pelunasan dan
+   Backend mengikuti bentuk itu. Pada mode `mock` (default), respons tetap
+   sinkron: `berhasil`, atau `kedaluwarsa` bila `simulateFailure: true`. Pada
+   mode `midtrans`, `payment.status` menjadi `menunggu` dan frontend perlu
+   membuka `paymentUrl`/`token` lalu mem-poll `GET /wali/pembayaran/:trxId`
+   sampai final. `bill.paid` tidak berubah saat transaksi masih `menunggu`.
+   Bila backend mengisi `PAYMENT_FINISH_URL`, Midtrans mengembalikan browser
+   ke halaman itu dengan query `order_id`, `status_code`, dan
+   `transaction_status`; halaman frontend tetap wajib mem-poll status dan
+   tidak boleh menganggap redirect sebagai bukti lunas.
+3. **Metode pembayaran.** Mode `mock` memilih `QRIS` untuk pelunasan dan
    `Virtual Account BCA` untuk pembayaran sebagian, sama seperti mock frontend.
-   Tipe `GoPay` tetap didukung pada level data.
+   Mode `midtrans` memakai Snap; `method`/`channel` mengikuti kanal yang benar-
+   benar dipakai wali (`qris`, `bca_va`, `gopay`, …). Tipe `GoPay` tetap
+   didukung pada level data.
 4. **Notifikasi.** Backend menyimpan `kind` sebagai string sehingga dapat
    memuat seluruh nilai yang dipakai tiap layar: wali (`validasi`, `tagihan`,
    `pembayaran`, `les`, `jadwal`), tutor (`presensi`, `keberatan`, `pengingat`,
-   `rekap`, `honor`, `penawaran`), dan pengelola (`pendaftaran`,
+   `rekap`, `honor`, `penawaran`, `jadwal`), dan pengelola (`pendaftaran`,
    `perubahan-jadwal`, `notifikasi-gagal`, `keberatan`, `penawaran`,
    `pembayaran`, plus ringkasan harian #53 `tagihan`, `presensi`, `ulasan`,
    `les`, `honor`, `konsultasi`). Frontend memakai ikon lonceng untuk `kind`
@@ -350,7 +363,9 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
    backend mengembalikan `{ id, registrationNumber, submittedAt, studentName }`.
 6. **`?hasil=gagal`.** Frontend menambahkan parameter ini saat development untuk
    mensimulasikan kegagalan. Backend tidak membaca query tersebut; gunakan
-   `simulateFailure: true` pada body pembayaran.
+   `simulateFailure: true` pada body pembayaran. Untuk menguji transaksi
+   `menunggu` dan webhook di mode mock, gunakan `simulatePending: true`
+   (khusus mock; diabaikan pada mode Midtrans).
 7. **Data mock vs nyata.** Beberapa layar frontend masih memakai data contoh
    (mis. `PengelolaMenu.failedNotifications`). Backend menghitung nilai nyata
    dari database dan mengembalikan tipe yang sama.
@@ -558,6 +573,14 @@ Status akun: `aktif` | `nonaktif`. Status log: `terkirim` | `gagal`.
     dan `proof`; pembayaran manual pengelola bernomor `TRX-YYYYMMDD-NNNN`.
     Daftar pembayaran wali menyertakan `bill.payments`; kuitansi tersedia di
     `GET /wali/pembayaran/:trxId/kuitansi` (PDF lewat `pdfkit`).
+60. **Payment gateway.** `PaymentTransaction` mendapat `provider`,
+    `providerRef`, `channel`, `paymentUrl`, `snapToken`, `expiresAt`, dan
+    `failureReason`; status baru `menunggu`. `PAYMENT_PROVIDER` memilih
+    `mock` (perilaku lama, default lokal/CI) atau `midtrans` (Snap + webhook).
+    `Bill.paid` hanya berubah saat `berhasil`. Webhook Midtrans memverifikasi
+    `signature_key` SHA-512 dan idempotent; satu tagihan hanya boleh punya satu
+    transaksi `menunggu`. Field gateway pada `Payment` semuanya opsional,
+    sehingga tipe frontend lama tetap valid.
 
 ## Ringkasan Parity
 
@@ -653,6 +676,10 @@ temuan pada laporan tersebut.
   (opsional) dan `TutorOfferList = { waiting, history }`.
 - #54 menambah field opsional pada `Payment` (semua nama field sudah dipakai
   tipe frontend) dan endpoint kuitansi.
+- Payment gateway menambah `PaymentStatus = "menunggu"` dan field opsional
+  `provider`, `channel`, `paymentUrl`, `token`, `expiresAt`, `failureReason`.
+  Pada mode `mock` (default) alur lama tetap sinkron; frontend hanya perlu
+  menangani `menunggu` bila `PAYMENT_PROVIDER=midtrans`.
 - #51 butuh koneksi `fetch` ke `GET /events` dengan header `Authorization`.
 - #36: respons buat akun/reset kini memuat `credentialDelivery`; login/me
   memuat `mustChangePassword`.

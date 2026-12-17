@@ -1,0 +1,29 @@
+meta {
+  name: 04 Detail Honor Tutor
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/pengelola/honor/{{pengelolaHonorMonth}}/{{pengelolaHonorTutorId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+  test("field saat 200", function () {
+    if (res.getStatus() !== 200) return;
+    ["lines", "status", "total"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}
+
+docs {
+  `404` bila tutor belum punya baris honor pada bulan itu.
+}

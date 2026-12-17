@@ -1,0 +1,28 @@
+meta {
+  name: 08 Filter Siswa
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/pengelola/siswa
+  body: none
+  auth: none
+}
+
+params:query {
+  query: Aisyah
+  subject: Matematika
+  district: Bangkalan
+  status: aktif
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

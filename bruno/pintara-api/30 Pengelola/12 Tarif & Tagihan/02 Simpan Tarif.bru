@@ -1,0 +1,44 @@
+meta {
+  name: 02 Simpan Tarif
+  type: http
+  seq: 2
+}
+
+put {
+  url: {{baseUrl}}/pengelola/tarif
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "rates": [
+      {
+        "level": "SD",
+        "subject": null,
+        "pricePerSession": 50000
+      },
+      {
+        "level": "SMP",
+        "subject": null,
+        "pricePerSession": 75000
+      },
+      {
+        "level": "SMA",
+        "subject": null,
+        "pricePerSession": 90000
+      }
+    ]
+  }
+}
+
+tests {
+  test("status sesuai (200 / 422)", function () {
+    expect([200, 422]).to.include(res.getStatus());
+  });
+}

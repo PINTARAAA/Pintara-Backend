@@ -1,0 +1,34 @@
+meta {
+  name: 07 Catat Pembayaran (JSON)
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/pengelola/tagihan/{{pengelolaBillId}}/pembayaran
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "amount": {{pengelolaBillRemaining}},
+    "paidAt": "{{pengelolaMonthStart}}T00:00:00.000Z",
+    "method": "Tunai di LBB"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 400)", function () {
+    expect([200, 400]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Melunasi sisa tagihan. Versi multipart dengan bukti ada di folder 95 Manual.
+}

@@ -1,0 +1,32 @@
+meta {
+  name: 23 Konteks Tutor · Honor
+  type: http
+  seq: 23
+}
+
+get {
+  url: {{baseUrl}}/tutor/honor
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("tutorHonorMonth", (Array.isArray(b) ? b[0]?.month : "") || "2026-11");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil bulan honor pertama.
+}

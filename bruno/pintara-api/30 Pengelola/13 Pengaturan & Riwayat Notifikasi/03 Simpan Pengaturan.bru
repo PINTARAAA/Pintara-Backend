@@ -1,0 +1,29 @@
+meta {
+  name: 03 Simpan Pengaturan
+  type: http
+  seq: 3
+}
+
+put {
+  url: {{baseUrl}}/pengelola/pengaturan-notifikasi/{{pengelolaSettingId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "enabled": true,
+    "channel": "whatsapp"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 422)", function () {
+    expect([200, 404, 422]).to.include(res.getStatus());
+  });
+}

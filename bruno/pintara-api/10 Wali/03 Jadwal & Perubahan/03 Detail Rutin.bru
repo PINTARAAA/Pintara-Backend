@@ -1,0 +1,21 @@
+meta {
+  name: 03 Detail Rutin
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/wali/jadwal/{{waliRoutineId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

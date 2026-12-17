@@ -1,0 +1,25 @@
+meta {
+  name: 03 Pendaftaran Terbaru
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/wali/pendaftaran/terbaru
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  `registration` bisa `null` bila wali belum pernah mendaftar.
+}

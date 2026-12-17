@@ -1,0 +1,32 @@
+meta {
+  name: 04 Bayar Tagihan (alias pembayaran)
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/wali/tagihan/{{waliBillId}}/pembayaran
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "nominal": {{waliBillPayAmount}}
+  }
+}
+
+tests {
+  test("status sesuai (200 / 400 / 409)", function () {
+    expect([200, 400, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Alias deprecated dari `/bayar`.
+}

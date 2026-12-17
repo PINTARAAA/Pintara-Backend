@@ -1,0 +1,51 @@
+meta {
+  name: 04 Ubah Tutor
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/pengelola/tutor/{{pengelolaTutorId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "name": "Kak Budi Santoso",
+    "phone": "0812-1111-2222",
+    "email": "budi.santoso@gmail.com",
+    "education": "S1 Pendidikan Matematika · Univ. Negeri Surabaya",
+    "subjects": [
+      "Matematika",
+      "IPA"
+    ],
+    "levels": [
+      "SMP",
+      "SMA"
+    ],
+    "days": [
+      "Senin",
+      "Selasa",
+      "Rabu",
+      "Kamis",
+      "Jumat",
+      "Sabtu"
+    ],
+    "from": "15.00",
+    "until": "21.00",
+    "address": "Jl. Trunojoyo No. 10, Bangkalan",
+    "rate": 60000
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409 / 422)", function () {
+    expect([200, 409, 422]).to.include(res.getStatus());
+  });
+}

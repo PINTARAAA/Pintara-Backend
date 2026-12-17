@@ -1,0 +1,26 @@
+meta {
+  name: 02 Riwayat per Bulan & Siswa
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/tutor/riwayat
+  body: none
+  auth: none
+}
+
+params:query {
+  bulan: {{tutorHonorMonth}}
+  siswa: {{tutorStudentName}}
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

@@ -1,0 +1,32 @@
+meta {
+  name: 35 Konteks Pengelola · Koreksi Presensi
+  type: http
+  seq: 35
+}
+
+get {
+  url: {{baseUrl}}/pengelola/koreksi-presensi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  bru.setVar("pengelolaCorrectionId", (Array.isArray(b) ? b[0]?.id : "") || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil ID koreksi presensi pertama (boleh kosong).
+}

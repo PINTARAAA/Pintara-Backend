@@ -1,0 +1,32 @@
+meta {
+  name: 02 Daftar Pengajuan Berhenti
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/pengelola/pengajuan-berhenti
+  body: none
+  auth: none
+}
+
+params:query {
+  status: menunggu
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (!bru.getVar("pengelolaStopRequestId") && Array.isArray(b) && b[0]) bru.setVar("pengelolaStopRequestId", b[0].id);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}

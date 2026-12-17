@@ -1,0 +1,29 @@
+meta {
+  name: 03 Unggah Dokumentasi Tutor
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/tutor/dokumentasi
+  body: multipartForm
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+body:multipart-form {
+  file: @file(./fixtures/sample.pdf)
+}
+
+tests {
+  test("status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  Mengembalikan `{ name, size, url }` untuk dilampirkan ke presensi.
+}

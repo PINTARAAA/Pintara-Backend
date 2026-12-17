@@ -1,0 +1,29 @@
+meta {
+  name: 04 Login Salah
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "identifier": "sari.wulandari",
+    "password": "salah"
+  }
+}
+
+tests {
+  test("401 invalid_credentials", function () {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody().error.code).to.equal("invalid_credentials");
+  });
+}

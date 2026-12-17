@@ -1,0 +1,32 @@
+meta {
+  name: 02 Login Wali
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "identifier": "sari.wulandari",
+    "password": "pintara123"
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Login publik. Respons memuat `token` dan `mustChangePassword`.
+}

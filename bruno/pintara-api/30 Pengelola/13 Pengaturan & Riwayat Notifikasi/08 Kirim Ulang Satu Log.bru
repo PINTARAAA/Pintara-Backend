@@ -1,0 +1,25 @@
+meta {
+  name: 08 Kirim Ulang Satu Log
+  type: http
+  seq: 8
+}
+
+post {
+  url: {{baseUrl}}/pengelola/riwayat-notifikasi/{{pengelolaLogId}}/kirim-ulang
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Log `permanent` tetap gagal dan membalas `409 resend_failed`.
+}

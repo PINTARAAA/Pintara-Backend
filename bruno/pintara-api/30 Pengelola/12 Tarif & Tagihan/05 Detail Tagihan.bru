@@ -1,0 +1,26 @@
+meta {
+  name: 05 Detail Tagihan
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/pengelola/tagihan/{{pengelolaBillId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["id", "items", "payments"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}

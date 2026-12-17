@@ -1,0 +1,32 @@
+meta {
+  name: 04 Ajukan Keberatan
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/wali/presensi/{{waliPendingLesson2Id}}/keberatan
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "reason": "Durasi sesi tidak sesuai catatan (Bruno)."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Memakai sesi pending kedua agar tidak bentrok dengan request setujui.
+}

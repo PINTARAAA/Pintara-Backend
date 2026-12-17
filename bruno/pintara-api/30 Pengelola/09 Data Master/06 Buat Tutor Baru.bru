@@ -1,0 +1,56 @@
+meta {
+  name: 06 Buat Tutor Baru
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/pengelola/tutor
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "name": "Kak Bruno {{uniqueSuffix}}",
+    "phone": "0812-0000-0000",
+    "email": "{{uniqueEmail}}",
+    "education": "S1 Pendidikan (Bruno)",
+    "subjects": [
+      "Matematika"
+    ],
+    "levels": [
+      "SMP"
+    ],
+    "days": [
+      "Senin",
+      "Rabu"
+    ],
+    "from": "15.00",
+    "until": "20.00",
+    "address": "Jl. Bruno No. 1, Bangkalan",
+    "rate": 60000
+  }
+}
+
+script:pre-request {
+  const s = String(Date.now());
+  bru.setVar("uniqueSuffix", s);
+  bru.setVar("uniqueEmail", "tutor+" + s + "@contoh.id");
+  bru.setVar("uniqueUsername", "tutor_" + s);
+}
+
+tests {
+  test("status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  Membuat tutor sekaligus akun login dengan password sementara acak. Email wajib dan harus unik.
+}

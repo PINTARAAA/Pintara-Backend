@@ -1,0 +1,33 @@
+meta {
+  name: 06 Konfirmasi Pengajuan Tutor
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/wali/pengajuan-jadwal/{{waliChangeRequestId}}/konfirmasi
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "approved": true,
+    "note": "Sudah cocok."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 403 / 409)", function () {
+    expect([200, 403, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Hanya valid saat status `konfirmasi_wali`. `403` bila pengajuan dibuat oleh wali sendiri; `409 already_processed` bila status belum/tidak sesuai.
+}

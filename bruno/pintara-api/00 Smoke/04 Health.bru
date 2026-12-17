@@ -1,0 +1,24 @@
+meta {
+  name: 04 Health
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/health
+  body: none
+  auth: none
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("database up", function () {
+    expect(res.getBody().database).to.equal("up");
+  });
+}
+
+docs {
+  Cek server hidup dan database terhubung.
+}

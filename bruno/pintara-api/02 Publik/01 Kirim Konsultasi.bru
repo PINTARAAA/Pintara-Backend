@@ -1,0 +1,47 @@
+meta {
+  name: 01 Kirim Konsultasi
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/publik/konsultasi
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "parentName": "Rahma Fitriani",
+    "whatsapp": "0812-9090-1010",
+    "email": "{{uniqueEmail}}",
+    "studentLevel": "SMP",
+    "subjects": [
+      "Matematika",
+      "IPA"
+    ],
+    "district": "Bangkalan",
+    "message": "Dibuat dari collection Bruno."
+  }
+}
+
+script:pre-request {
+  const s = String(Date.now());
+  bru.setVar("uniqueSuffix", s);
+  bru.setVar("uniqueEmail", "bruno+" + s + "@contoh.id");
+  bru.setVar("uniqueUsername", "bruno_" + s);
+}
+
+tests {
+  test("status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  Publik, rate limit 5 permintaan / 15 menit per IP. Membuat data konsultasi baru.
+}

@@ -1,0 +1,37 @@
+meta {
+  name: 42 Konteks Pengelola · Tagihan
+  type: http
+  seq: 42
+}
+
+get {
+  url: {{baseUrl}}/pengelola/tagihan
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const bill = (b.unpaid || [])[0] || (b.partial || [])[0] || (b.paidOff || [])[0] || {};
+  bru.setVar("pengelolaBillId", bill.id || "bill-fikri-current");
+  bru.setVar("pengelolaBillRemaining", String(Math.max(1, Number(bill.remaining || 1))));
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["months", "unpaid"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}
+
+docs {
+  Mengambil tagihan yang belum lunas beserta sisa tagihannya.
+}

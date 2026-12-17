@@ -1,0 +1,30 @@
+meta {
+  name: 06 Unduh Laporan XLSX
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/pengelola/laporan-keuangan/unduh
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "month": "{{pengelolaMonthStart}}",
+    "type": "ringkasan",
+    "format": "xlsx"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+}

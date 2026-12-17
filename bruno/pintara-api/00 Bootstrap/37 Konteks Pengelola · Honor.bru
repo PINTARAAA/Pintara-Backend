@@ -1,0 +1,39 @@
+meta {
+  name: 37 Konteks Pengelola · Honor
+  type: http
+  seq: 37
+}
+
+get {
+  url: {{baseUrl}}/pengelola/honor
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const now = new Date();
+  const month = now.getFullYear() + "-" + String(now.getMonth() + 1).padStart(2, "0");
+  const honor = (b.unpaidHonors || [])[0] || (b.paidHonors || [])[0] || {};
+  bru.setVar("pengelolaHonorMonth", month);
+  bru.setVar("pengelolaHonorTutorId", honor.tutorId || "tt-budi");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["state", "months"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}
+
+docs {
+  Mengambil bulan berjalan yang belum terkunci dan satu tutor untuk detail.
+}

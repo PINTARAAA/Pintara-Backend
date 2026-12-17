@@ -1,0 +1,29 @@
+meta {
+  name: 07 Tolak Pendaftaran
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/pengelola/pendaftaran/{{pengelolaRegistration3Id}}/tolak
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "reason": "jarak_terlalu_jauh",
+    "message": "Tutor terdekat di luar jangkauan."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}

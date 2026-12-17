@@ -18,9 +18,10 @@ Kontrak API mengikuti tipe dan pemanggilan pada repo frontend PINTARA (`wali`, `
 | Auth | JWT Bearer + bcrypt |
 | Storage | Disk lokal (`uploads/`) atau S3-compatible (MinIO/R2/AWS S3) |
 | Email | `nodemailer` + SMTP (transport simulasi bila SMTP kosong) |
+| Payment | Midtrans Snap (sandbox/production) atau mock lokal/CI |
 | Realtime | Server-Sent Events (`GET /events`) + Redis pub/sub opsional |
 | Keamanan | Helmet, CORS, throttler global |
-| Job terjadwal | `@nestjs/schedule` (pengingat jadwal/presensi, tagihan bulanan, ringkasan harian) |
+| Job terjadwal | `@nestjs/schedule` (pengingat jadwal/presensi, tagihan bulanan, ringkasan harian, kedaluwarsa & rekonsiliasi pembayaran) |
 
 ## Fitur per Peran
 
@@ -32,8 +33,8 @@ Kontrak API mengikuti tipe dan pemanggilan pada repo frontend PINTARA (`wali`, `
 - Jawaban atas usulan jadwal pengelola saat belum ada tutor yang cocok
 - Presensi: daftar menunggu validasi, riwayat, setujui, keberatan, ulasan sesi
 - Riwayat les per bulan dengan ringkasan per mapel
-- Tagihan SPP, detail tagihan, pembayaran (payment gateway simulasi), riwayat &
-  hasil pembayaran, unduh kuitansi
+- Tagihan SPP, detail tagihan, pembayaran (Midtrans Snap atau mock lokal),
+  riwayat & hasil pembayaran, unduh kuitansi
 - Notifikasi (baca satu / baca semua)
 - Ubah kontak akun & foto profil
 
@@ -94,12 +95,15 @@ src/
     mailer/              # MailerService (SMTP / transport simulasi)
     events/              # EventsService (registry SSE + Redis pub/sub)
   modules/
-    auth/ health/ shared/ events/
+    auth/ health/ shared/ events/ payments/
     wali/ tutor/ pengelola/ publik/
 scripts/smoke.mjs        # smoke test end-to-end (server harus aktif)
 tests/                   # suite e2e berbasis node:test
+bruno/pintara-api/       # collection Bruno seluruh endpoint + Smoke
+bruno/generate-collection.mjs  # generator .bru dari manifest
 docs/API.md              # referensi endpoint
 docs/CONTRACT.md         # pemetaan kontrak frontend
+docs/BRUNO.md            # panduan uji manual via Bruno/curl
 ```
 
 ## Menjalankan
@@ -254,6 +258,21 @@ TEMPORARY_PASSWORD_LENGTH=10
 # Tarif & honor diatur pada master jenis sesi
 BILLING_DUE_DAY=16           # tanggal jatuh tempo tagihan
 
+# Payment gateway: mock | midtrans
+# "mock" mempertahankan alur lama (langsung berhasil/kedaluwarsa) dan
+# dipakai untuk lokal/CI. Isi kredensial Midtrans untuk menguji sandbox.
+PAYMENT_PROVIDER=mock
+PAYMENT_EXPIRY_MINUTES=60
+# Opsional: halaman frontend setelah pembayaran Snap. Kosong = pakai
+# Finish URL dari dashboard Midtrans.
+PAYMENT_FINISH_URL=
+MIDTRANS_SERVER_KEY=
+MIDTRANS_CLIENT_KEY=
+MIDTRANS_IS_PRODUCTION=false
+# Opsional; default mengikuti MIDTRANS_IS_PRODUCTION.
+MIDTRANS_SNAP_BASE_URL=
+MIDTRANS_API_BASE_URL=
+
 # SSE (temuan #51): interval ping detik
 SSE_PING_INTERVAL=25
 ```
@@ -261,6 +280,28 @@ SSE_PING_INTERVAL=25
 `CORS_ORIGIN` menerima beberapa origin dipisah koma. Default `.env.example`
 **dan** fallback di `config/env.ts` sama-sama menyertakan `5174` karena Vite
 otomatis pindah port bila `5173` terpakai (temuan #11).
+
+### Payment gateway
+
+Default `PAYMENT_PROVIDER=mock` membuat lokal, e2e, dan CI berjalan tanpa akun
+Midtrans. Untuk sandbox Midtrans:
+
+1. Isi `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY`, dan
+   `MIDTRANS_IS_PRODUCTION=false` di `.env`.
+2. Set `PAYMENT_PROVIDER=midtrans`, lalu restart server.
+3. Daftarkan webhook `https://<domain-publik>/publik/pembayaran/midtrans` di
+   dashboard Midtrans. Untuk lokal, gunakan ngrok/cloudflared.
+4. Opsional: isi `PAYMENT_FINISH_URL` dengan halaman hasil pembayaran frontend,
+   mis. `http://localhost:5173/wali/pembayaran/selesai`. Backend mengirimkannya
+   sebagai `callbacks.finish`/`unfinish`/`error`; Midtrans menambahkan
+   `order_id`, `status_code`, dan `transaction_status` ke URL itu.
+5. Bayar lewat Snap; status final diterima dari webhook, bukan dari respons
+   create charge atau redirect finish.
+
+`Bill.paid` hanya bertambah setelah webhook `settlement`/`capture` yang
+signature-nya sah. Transaksi `menunggu` yang lewat `PAYMENT_EXPIRY_MINUTES`
+kedaluwarsa otomatis; job rekonsiliasi berjalan tiap 5 menit. Detail kontrak
+dan contoh payload ada di [`docs/API.md`](docs/API.md#371-webhook-midtrans).
 
 ### Perilaku Redis
 
@@ -335,6 +376,7 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | POST | `/wali/jadwal/:routineId/berhenti` | wali |
 | POST | `/wali/pengajuan-jadwal` | wali |
 | GET | `/wali/pengajuan-jadwal/:id` | wali |
+| POST | `/wali/pengajuan-jadwal/:id/konfirmasi` | wali |
 | GET | `/wali/presensi`, `/wali/presensi/:id` | wali |
 | POST | `/wali/presensi/:id/setujui`, `/wali/presensi/:id/keberatan`, `/wali/presensi/:id/ulasan` | wali |
 | GET | `/wali/riwayat-les` | wali |
@@ -349,6 +391,8 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 | GET | `/tutor/riwayat` | tutor |
 | GET | `/tutor/jadwal`, `/tutor/jadwal/:id` | tutor |
 | POST | `/tutor/pengajuan-jadwal` | tutor |
+| GET | `/tutor/pengajuan-jadwal/:id` | tutor |
+| POST | `/tutor/pengajuan-jadwal/:id/konfirmasi` | tutor |
 | GET | `/tutor/penawaran`, `/tutor/penawaran/:id` | tutor |
 | POST | `/tutor/penawaran/:id/terima`, `/tutor/penawaran/:id/tolak` | tutor |
 | GET | `/tutor/honor`, `/tutor/honor/:bulan` | tutor |
@@ -400,12 +444,19 @@ Base URL: `http://localhost:4000` (tanpa prefix).
 
 Detail payload, contoh `curl`, dan bentuk respons ada di [`docs/API.md`](docs/API.md). Pemetaan tipe frontend ada di [`docs/CONTRACT.md`](docs/CONTRACT.md).
 
+Untuk menguji seluruh API dari satu tempat, buka collection
+[`bruno/pintara-api`](bruno/pintara-api) di Bruno. Jalankan **00 Bootstrap**
+lalu folder modul, atau **00 Smoke** untuk cek cepat yang aman diulang. Detail
+urutan dan catatan endpoint manual ada di
+[`bruno/pintara-api/README.md`](bruno/pintara-api/README.md); panduan cURL ada
+di [`docs/BRUNO.md`](docs/BRUNO.md).
+
 ## Aturan Penting
 
 - **Peran**: hanya `wali`, `tutor`, `pengelola` (lowercase). Tidak ada registrasi publik; akun dibuat lewat seed/operasional atau oleh pengelola. Satu-satunya endpoint publik non-auth adalah `POST /publik/konsultasi`.
 - **Jadwal & presensi**: jadwal rutin (`PairSession`) dimaterialisasi menjadi sesi les (`LessonSession`) untuk 8 minggu ke depan. Sesi lampau tidak dibuat ulang; sesi yang sudah memiliki presensi tidak dihapus saat jadwal diubah.
 - **Bentrok jadwal**: disimpan/ditolak jika tutor sudah mengajar pada hari dan jam yang beririsan (termasuk buffer 15 menit).
-- **Pembayaran**: gateway masih disimulasikan (`QRIS`, `Virtual Account BCA`, `GoPay`; status `berhasil`, `kedaluwarsa`, `gagal`; `simulateFailure: true`). Pembayaran manual pengelola masuk sebagai `source: "pengelola"` dengan nomor `TRX-YYYYMMDD-NNNN`, dan kuitansi dapat diunduh wali.
+- **Pembayaran**: `PAYMENT_PROVIDER=mock` (default) memakai alur lama (`QRIS`, `Virtual Account BCA`, `GoPay`; status `berhasil`, `kedaluwarsa`, `gagal`; `simulateFailure: true`). `PAYMENT_PROVIDER=midtrans` memakai Snap: transaksi `menunggu`, `bill.paid` baru bertambah setelah webhook `settlement`/`capture` yang signature-nya sah, dan satu tagihan hanya punya satu transaksi aktif. Pembayaran manual pengelola masuk sebagai `source: "pengelola"` dengan nomor `TRX-YYYYMMDD-NNNN`, dan kuitansi dapat diunduh wali.
 - **Honor**: dihitung dari sesi yang sudah difinalisasi pada bulan berjalan, memakai snapshot `tutorHonorPerSession` jenis sesi. Fee lembaga = `pricePerSession - tutorHonorPerSession`. Pembayaran honor bersifat cicilan (append-only). Tutor dapat melihat rincian dan mengonfirmasi honor sendiri.
 - **Tagihan bulanan**: `POST /pengelola/tagihan/terbitkan` (dan job tanggal 1) menghitung sesi terjadwal yang tidak batal × snapshot tarif jenis sesi; idempoten per siswa + periode.
 - **Data master**: tutor dan siswa tidak pernah dihapus, hanya dinonaktifkan. Penonaktifan ditolak `409 active_schedule` selama masih ada jadwal les aktif.

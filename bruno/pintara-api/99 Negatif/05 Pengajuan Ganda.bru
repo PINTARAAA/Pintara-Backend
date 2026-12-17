@@ -1,0 +1,37 @@
+meta {
+  name: 05 Pengajuan Ganda
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/wali/pengajuan-jadwal
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "routineId": "ps-pr-aisyah-matematika",
+    "scope": "sekali",
+    "day": "Kamis",
+    "startTime": "17.00",
+    "reason": "Duplikat."
+  }
+}
+
+tests {
+  test("409 already_processed", function () {
+    expect(res.getStatus()).to.equal(409);
+    expect(res.getBody().error.code).to.equal("already_processed");
+  });
+}
+
+docs {
+  Rutin Matematika sudah punya `cr-0001` dari seed.
+}

@@ -1,0 +1,33 @@
+meta {
+  name: 05 Tutor Konfirmasi
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/tutor/pengajuan-jadwal/{{e2eWaliRequestId}}/konfirmasi
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "approved": true,
+    "note": "Jadwal baru cocok."
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("disetujui & diterapkan", function () {
+    expect(res.getBody().status).to.equal("disetujui");
+    expect(res.getBody().confirmations.tutor).to.be.a("string");
+  });
+}

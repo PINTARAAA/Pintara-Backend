@@ -1,0 +1,32 @@
+meta {
+  name: 04 Perbaiki Data Pendaftaran
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/pengelola/pendaftaran/{{pengelolaRegistration2Id}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "notes": "Diperbarui dari collection Bruno."
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Hanya saat `menunggu_verifikasi`; setelah terverifikasi `409 already_processed`.
+}

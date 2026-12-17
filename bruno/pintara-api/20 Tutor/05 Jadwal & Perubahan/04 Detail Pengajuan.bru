@@ -1,0 +1,21 @@
+meta {
+  name: 04 Detail Pengajuan
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/tutor/pengajuan-jadwal/{{tutorNewChangeId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+}

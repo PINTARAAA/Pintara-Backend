@@ -1,0 +1,39 @@
+meta {
+  name: 01 Login Wali (Smoke)
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "identifier": "sari.wulandari",
+    "password": "pintara123"
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() !== 200) throw new Error("Login wali gagal: " + JSON.stringify(b));
+  bru.setVar("waliToken", b.token);
+  bru.setVar("waliUserId", b.id);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Smoke berdiri sendiri: login diulang agar folder ini bisa langsung Run All tanpa Bootstrap.
+}

@@ -1,0 +1,33 @@
+meta {
+  name: 06 Verifikasi Tagihan Bertambah
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/wali/pembayaran/{{gwOrderId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const remaining = b.bill.total - b.bill.paid;
+  bru.setVar("gwBillPaidAfter", String(b.bill.paid));
+  bru.setVar("gwAmount2", String(Math.min(500, remaining || 500)));
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("berhasil & paid bertambah tepat sekali", function () {
+    const b = res.getBody();
+    expect(b.payment.status).to.equal("berhasil");
+    expect(b.bill.paid).to.equal(Number(bru.getVar("gwBillPaidBefore")) + Number(bru.getVar("gwAmount")));
+  });
+}

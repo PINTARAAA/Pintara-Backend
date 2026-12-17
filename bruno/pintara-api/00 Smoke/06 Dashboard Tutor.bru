@@ -1,0 +1,26 @@
+meta {
+  name: 06 Dashboard Tutor
+  type: http
+  seq: 6
+}
+
+get {
+  url: {{baseUrl}}/tutor/dashboard
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["tutor", "tasks", "recap"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}

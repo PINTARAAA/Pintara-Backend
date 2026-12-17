@@ -1,0 +1,21 @@
+meta {
+  name: 05 Catat Penawaran Diterima
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/pengelola/penawaran/{{pengelolaNewOfferId}}/diterima
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}

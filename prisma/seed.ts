@@ -444,6 +444,8 @@ async function main() {
       scope: 'sekali',
       effectiveDate: addDays(now, 7),
       reason: 'Ada acara keluarga pada hari Rabu.',
+      initiatedByRole: 'wali',
+      waliConfirmedAt: addDays(now, -1),
       status: 'ditinjau_pengelola',
       submittedAt: addDays(now, -1),
     },

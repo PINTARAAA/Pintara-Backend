@@ -1,0 +1,25 @@
+meta {
+  name: 05 Detail Koreksi
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/pengelola/koreksi-presensi/{{pengelolaCorrectionId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status sesuai (200 / 404)", function () {
+    expect([200, 404]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  `404` bila belum ada koreksi; jalankan alur presensi tutor dulu.
+}

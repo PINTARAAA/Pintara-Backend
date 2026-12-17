@@ -1,0 +1,37 @@
+meta {
+  name: 20 Konteks Tutor · Jadwal
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{baseUrl}}/tutor/jadwal
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const sessions = (b.days || []).flatMap((d) => d.sessions || []);
+  const first = sessions[0] || {};
+  bru.setVar("tutorSessionId", first.id || "");
+  bru.setVar("tutorRoutineId", first.routineId || "");
+  bru.setVar("tutorStudentName", first.student?.name || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("memuat days", function () {
+    expect(res.getBody().days).to.be.an("array");
+  });
+}
+
+docs {
+  Mengambil sesi pertama, rutin, dan nama siswa untuk filter riwayat.
+}

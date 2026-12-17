@@ -1,0 +1,27 @@
+meta {
+  name: 08 Daftar Konsultasi
+  type: http
+  seq: 8
+}
+
+get {
+  url: {{baseUrl}}/pengelola/konsultasi
+  body: none
+  auth: none
+}
+
+params:query {
+  status: baru
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa array", function () {
+    expect(res.getBody()).to.be.an("array");
+  });
+}

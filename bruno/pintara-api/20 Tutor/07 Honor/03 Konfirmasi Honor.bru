@@ -1,0 +1,32 @@
+meta {
+  name: 03 Konfirmasi Honor
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/tutor/honor/{{tutorHonorMonth}}/konfirmasi
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "received": true
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  `409 not_paid` bila honor belum dibayarkan sama sekali.
+}

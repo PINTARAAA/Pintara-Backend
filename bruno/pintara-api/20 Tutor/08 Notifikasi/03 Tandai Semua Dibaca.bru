@@ -1,0 +1,21 @@
+meta {
+  name: 03 Tandai Semua Dibaca
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/tutor/notifikasi/dibaca-semua
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

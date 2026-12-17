@@ -1,0 +1,34 @@
+meta {
+  name: 21 Konteks Tutor · Presensi
+  type: http
+  seq: 21
+}
+
+get {
+  url: {{baseUrl}}/tutor/presensi
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{tutorToken}}
+}
+
+script:post-response {
+  const b = res.getBody();
+  const filled = b.filled || [];
+  const objection = filled.find((x) => x.record?.validation === "keberatan");
+  bru.setVar("tutorFillLessonId", (b.toFill || [])[0]?.id || "");
+  bru.setVar("tutorFilledLessonId", filled[0]?.id || "");
+  bru.setVar("tutorObjectionLessonId", objection?.id || "");
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Mengambil sesi yang perlu diisi, sesi terisi, dan sesi yang sedang keberatan.
+}

@@ -1,0 +1,45 @@
+meta {
+  name: 07 Ajukan Berhenti / Cuti
+  type: http
+  seq: 7
+}
+
+post {
+  url: {{baseUrl}}/wali/jadwal/{{waliRoutine2Id}}/berhenti
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "type": "cuti",
+    "effectiveFrom": "{{futureDate}}",
+    "until": "{{futureDate2}}",
+    "reason": "Ujian sekolah (Bruno)."
+  }
+}
+
+script:pre-request {
+  const d = new Date(); d.setDate(d.getDate() + 14); const f = (x) => x.toISOString().slice(0, 10);
+  bru.setVar("futureDate", f(d)); d.setDate(d.getDate() + 7); bru.setVar("futureDate2", f(d));
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() === 200) bru.setVar("waliStopRequestId", b.id || "");
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Membuat pengajuan berhenti/cuti. `409 request_pending` bila pasangan sudah punya pengajuan menunggu.
+}

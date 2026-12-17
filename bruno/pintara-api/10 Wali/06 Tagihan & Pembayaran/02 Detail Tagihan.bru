@@ -1,0 +1,26 @@
+meta {
+  name: 02 Detail Tagihan
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/wali/tagihan/{{waliBillId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });test("respons berupa objek", function () {
+    expect(res.getBody()).to.be.an("object");
+  });
+  test("memuat field utama", function () {
+    ["id", "total", "paid", "items"].forEach((key) => expect(res.getBody()).to.have.property(key));
+  });
+}

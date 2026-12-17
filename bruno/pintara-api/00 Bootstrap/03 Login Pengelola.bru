@@ -1,0 +1,43 @@
+meta {
+  name: 03 Login Pengelola
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "identifier": "ila",
+    "password": "pintara123"
+  }
+}
+
+script:post-response {
+  const b = res.getBody();
+  if (res.getStatus() !== 200) throw new Error("Login pengelola gagal: " + JSON.stringify(b));
+  bru.setVar("pengelolaToken", b.token);
+  bru.setVar("pengelolaUserId", b.id);
+  bru.setVar("pengelolaName", b.name);
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("token tersimpan", function () {
+    expect(bru.getVar("pengelolaToken")).to.be.a("string").and.not.empty;
+  });
+}
+
+docs {
+  Menyimpan `pengelolaToken` dan `pengelolaUserId`. Akun seed: ila / pintara123.
+}

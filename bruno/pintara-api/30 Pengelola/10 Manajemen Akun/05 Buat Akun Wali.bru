@@ -1,0 +1,51 @@
+meta {
+  name: 05 Buat Akun Wali
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/pengelola/akun
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "role": "wali",
+    "name": "Wali Bruno {{uniqueSuffix}}",
+    "email": "{{uniqueEmail}}",
+    "username": "{{uniqueUsername}}",
+    "phone": "0812-0000-0001",
+    "studentIds": [
+      "s-aisyah"
+    ]
+  }
+}
+
+script:pre-request {
+  const s = String(Date.now());
+  bru.setVar("uniqueSuffix", s);
+  bru.setVar("uniqueEmail", "wali+" + s + "@contoh.id");
+  bru.setVar("uniqueUsername", "wali_" + s);
+}
+
+script:post-response {
+  const b = res.getBody();
+  if ([200, 201].includes(res.getStatus())) bru.setVar("pengelolaNewAccountId", b.id || "");
+}
+
+tests {
+  test("status 201", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}
+
+docs {
+  Membuat akun baru; password sementara dikirim lewat email/WhatsApp dan tidak dikembalikan API.
+}

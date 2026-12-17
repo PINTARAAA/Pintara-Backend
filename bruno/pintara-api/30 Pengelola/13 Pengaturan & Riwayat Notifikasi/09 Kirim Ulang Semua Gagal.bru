@@ -1,0 +1,28 @@
+meta {
+  name: 09 Kirim Ulang Semua Gagal
+  type: http
+  seq: 9
+}
+
+post {
+  url: {{baseUrl}}/pengelola/riwayat-notifikasi/kirim-ulang
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "periode": "bulan-ini"
+  }
+}
+
+tests {
+  test("status sesuai (200 / 409)", function () {
+    expect([200, 409]).to.include(res.getStatus());
+  });
+}

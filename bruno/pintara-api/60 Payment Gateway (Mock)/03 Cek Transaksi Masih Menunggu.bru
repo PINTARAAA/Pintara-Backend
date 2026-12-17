@@ -1,0 +1,24 @@
+meta {
+  name: 03 Cek Transaksi Masih Menunggu
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/wali/pembayaran/{{gwOrderId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+  test("status menunggu", function () {
+    expect(res.getBody().payment.status).to.equal("menunggu");
+  });
+}

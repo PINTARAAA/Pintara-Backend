@@ -1,0 +1,32 @@
+meta {
+  name: 04 Perbarui Kontak
+  type: http
+  seq: 4
+}
+
+put {
+  url: {{baseUrl}}/wali/akun
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{waliToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "whatsapp": "0812-3456-7890"
+  }
+}
+
+tests {
+  test("status 200", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
+
+docs {
+  Semua field opsional. Email duplikat menghasilkan `409 duplicate_field`.
+}

@@ -1,0 +1,32 @@
+meta {
+  name: 06 Setujui Pengajuan
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/pengelola/pengajuan-jadwal/{{pengelolaChangeRequestId}}
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{pengelolaToken}}
+  Content-Type: application/json
+}
+
+body:json {
+  {
+    "approved": true
+  }
+}
+
+tests {
+  test("status sesuai (200 / 404 / 409)", function () {
+    expect([200, 404, 409]).to.include(res.getStatus());
+  });
+}
+
+docs {
+  Menyetujui membuat status `konfirmasi_tutor`/`konfirmasi_wali`; perubahan baru berlaku setelah pihak lawan konfirmasi.
+}
